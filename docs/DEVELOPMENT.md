@@ -1,0 +1,114 @@
+# Development Guide
+
+How to set up, run, test and lint the project locally. Commands are given for
+**Windows (PowerShell)** first, since the platform targets the user's local
+Windows machine; POSIX equivalents follow where they differ.
+
+## Prerequisites
+
+| Tool | Version | Notes |
+|---|---|---|
+| Python | 3.12+ | `py -3.12 --version` to check on Windows. |
+| Git | any recent | for cloning. |
+| Node.js | 20+ | only needed from Milestone 3 (frontend). |
+| PostgreSQL | 16+ | only needed from Milestone 2. Native install or Docker Desktop. |
+
+> Note: the Milestone 1 backend runs without PostgreSQL; the database layer
+> arrives in Milestone 2.
+
+## Backend setup (Milestone 1)
+
+```powershell
+cd backend
+
+# 1. Virtual environment
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+# If script execution is blocked:
+#   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+python -m pip install -U pip
+
+# 2. Install the package with dev dependencies
+pip install -e ".[dev]"
+
+# 3. Environment file
+Copy-Item .env.example .env
+# (edit .env if you want non-default settings; defaults boot with zero config)
+
+# 4. Run the API
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Linux/macOS equivalent:
+
+```bash
+cd backend
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -U pip && pip install -e ".[dev]"
+cp .env.example .env
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Verify:
+
+- Swagger UI: http://127.0.0.1:8000/docs
+- Health: http://127.0.0.1:8000/api/v1/health
+- Metadata: http://127.0.0.1:8000/
+
+## Backend checks
+
+```powershell
+# Tests (from the backend/ directory)
+pytest
+
+# Lint
+ruff check .
+ruff format --check .   # optional; formatting enforcement lands with M2
+```
+
+Expected on a clean checkout (Milestone 1): all tests pass (health, config,
+logging suites) and `ruff check` reports no findings.
+
+## Configuration reference
+
+All settings live in `app/core/config.py` (`Settings`) and are set via
+`ATP_`-prefixed environment variables or `backend/.env`. See
+`.env.example` for the fully commented list. Highlights:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ATP_ENVIRONMENT` | `development` | `development` / `staging` / `production`. |
+| `ATP_DEBUG` | `false` | FastAPI debug mode. |
+| `ATP_HOST` / `ATP_PORT` | `127.0.0.1` / `8000` | Bind address (loopback default is deliberate - see docs/SECURITY.md §3). |
+| `ATP_CORS_ORIGINS` | Vite dev/preview origins | Comma-separated or JSON list. |
+| `ATP_LOG_LEVEL` | `INFO` | Console/file log level. |
+| `ATP_LOG_FILE` | unset | Optional rotating log file path. |
+| `ATP_LOG_JSON` | `false` | Single-line JSON log records. |
+| `ATP_DATABASE_URL` | unset | PostgreSQL DSN (used from M2). |
+| `ATP_AI_BASE_URL` / `ATP_AI_API_KEY` / `ATP_AI_MODEL` | OpenRouter base / unset | AI provider (used from M5). |
+| `ATP_MASTER_KEY` | unset | Fernet key for the credential vault (used from M2). |
+| `ATP_RUNNER_TOKEN` | unset | Runner ↔ backend shared secret (used from M4). |
+
+## Project conventions
+
+- **Layering:** endpoints → services → db/models; `core` and `schemas`
+  shared; runner talks HTTP only (ARCHITECTURE.md §4).
+- **No fake implementations:** modules are scaffolded with docstrings only
+  until their milestone; anything committed is real, tested code.
+- **Tests:** pytest; app instances are built per test via `create_app` with
+  explicit `Settings(_env_file=None, ...)` so the suite is hermetic.
+- **Migrations:** Alembic from M2; every schema change is a migration.
+- **Style:** Ruff (line length 100, rules E/F/I/UP/B); type hints everywhere.
+- **Version:** single source of truth `backend/app/__init__.py::__version__`
+  (also used by the FastAPI app and health payload).
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `Activate.ps1` blocked on Windows | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, or use `py -3.12 -m venv` + explicit `.venv\Scripts\python.exe -m ...`. |
+| Port 8000 in use | `uvicorn app.main:app --port 8010` (or change `ATP_PORT`). |
+| `pip install -e .` says requires Python >= 3.12 | Install Python 3.12+ and recreate the venv (`py -3.12 -m venv .venv --clear`). |
+| Tests fail with import errors | Run `pytest` from the `backend/` directory (rootdir holds the pytest config). |
+| Playwright browser missing (M4+) | `playwright install chromium`. |
+| uvloop warnings on Windows | Expected; uvicorn falls back to the standard loop automatically. |
