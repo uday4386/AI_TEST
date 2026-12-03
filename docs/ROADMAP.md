@@ -8,8 +8,8 @@ deliverables. Module numbers refer to the nine initial modules in
 | Milestone | Theme | Status |
 |---|---|---|
 | M1 | Foundation | ✅ complete |
-| M2 | Data layer & application registry | next |
-| M3 | Frontend foundation | planned |
+| M2 | Data layer & application registry | ✅ complete |
+| M3 | Frontend foundation | next |
 | M4 | Browser automation & runner | planned |
 | M5 | AI explorer & scenario generation | planned |
 | M6 | Execution, reporting & history | planned |
@@ -37,26 +37,38 @@ logging, health-check endpoint, initial documentation, verification.
 endpoint verified live and in tests; lint and tests pass; architecture,
 schema, API catalogue, security design and roadmap documented.
 
-## Milestone 2 — Data layer & application registry
+## Milestone 2 — Data layer & application registry ✅
 
 **Modules:** Application Connection (1), Authentication Manager vault (2).
 
-**Scope**
+**Scope (delivered)**
 
-- PostgreSQL integration: SQLAlchemy 2.0 engine/session, Alembic baseline
-  migration implementing the full schema in ARCHITECTURE.md §6.
-- `applications` CRUD API + real connectivity verification (HTTP probe with
-  scope/SSRF-safe URL validation, incl. loopback/private-range policy).
-- Credential vault: Fernet encryption at rest, master-key management,
-  write-only secret API semantics, log redaction filter.
-- `auth_profiles` CRUD (login strategy definitions).
-- Optional platform API token for UI calls; `X-Runner-Token` plumbing.
-- Tests: unit (vault, URL validator, redaction) + integration (all M2
-  endpoints against a disposable database).
+- PostgreSQL integration: SQLAlchemy 2.0 async engine/session
+  (`app/db/`), Alembic baseline migration `0001_baseline` implementing the
+  full 13-table schema in ARCHITECTURE.md §6 (JSONB via variant type; also
+  runs on SQLite for zero-dependency test environments).
+- `applications` CRUD API + real connectivity verification (`GET/POST
+  /applications`, `POST /applications/{id}/verify` HTTP probe with latency
+  and persisted result) with SSRF-safe URL validation and scope enforcement
+  (`app/services/url_policy.py`).
+- Credential vault: Fernet encryption at rest (`app/services/vault.py`),
+  write-only secret API semantics, ciphertext-only storage, revocation,
+  log redaction filter (`SecretRedactionFilter`).
+- `auth_profiles` CRUD with credential-ownership validation.
+- Optional platform API token (`ATP_PLATFORM_TOKEN`, constant-time compare;
+  health endpoints stay open). `X-Runner-Token` config plumbing present;
+  enforcement lands with the runner endpoints in M4.
+- Error envelope + handlers (domain/HTTP/validation/unhandled), readiness
+  endpoint with live DB probe, paginated list envelope.
+- Tests: 110 total - unit (vault, URL policy, redaction, config, logging) +
+  integration (all M2 endpoints) run green against **both** SQLite and real
+  PostgreSQL 16 (`ATP_TEST_DATABASE_URL`).
 
-**Exit criteria:** `alembic upgrade head` on a clean database; register an
-application, store a credential (ciphertext verified in DB), verify
-connectivity end-to-end; suite green in CI-like local runs.
+**Exit criteria (met):** `alembic upgrade head` verified on clean
+PostgreSQL databases (+ `alembic check`: no model/schema drift);
+application registered, credential stored (ciphertext inspected directly in
+PG, vault round-trip verified), connectivity probe succeeded end-to-end
+over live HTTP; suite green on both databases.
 
 ## Milestone 3 — Frontend foundation
 

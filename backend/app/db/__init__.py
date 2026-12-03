@@ -1,10 +1,15 @@
-"""Database layer (Milestone 2).
+"""Database layer (implemented in Milestone 2).
 
-Will contain the SQLAlchemy 2.0 engine/session management, Alembic migrations
-and repository helpers. The full table design - ``applications``,
-``credentials``, ``auth_profiles``, ``explorations``, ``pages``, ``features``,
-``scenarios``, ``test_runs``, ``test_results``, ``step_results``,
-``artifacts``, ``runner_tasks`` - is specified in ``docs/ARCHITECTURE.md``
-(section "Database schema"). No database code exists yet; this package
-boundary is declared so module ownership is clear from day one.
+* ``base``    - declarative :class:`~app.db.base.Base`, portable JSONB
+  variant, UTC timestamp helper.
+* ``session`` - async engine factory and the ``get_session`` API dependency.
+
+Migrations live in ``backend/alembic/`` (Alembic); the baseline revision
+creates the full schema described in ``docs/ARCHITECTURE.md`` §6. Apply with::
+
+    alembic upgrade head        # requires ATP_DATABASE_URL
 """
+
+from app.db.base import Base, JSONVariant, utcnow
+
+__all__ = ["Base", "JSONVariant", "utcnow"]

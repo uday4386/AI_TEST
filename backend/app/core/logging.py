@@ -20,6 +20,7 @@ import contextvars
 import json
 import logging
 import logging.handlers
+import re
 import sys
 from datetime import UTC, datetime
 from typing import Any
@@ -51,6 +52,50 @@ class RequestIdFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = _REQUEST_ID.get() or "-"
+        return True
+
+
+# Keys whose values must never reach the logs (docs/SECURITY.md §1).
+_SECRET_PATTERN = re.compile(
+    r"(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|apikey|authorization|cookie|"
+    r"master[_-]?key|private[_-]?key|access[_-]?key|session[_-]?key)"
+    r'(["\']?\s*[:=]\s*["\']?)'
+    r"(?:bearer\s+)?"
+    r'([^\s"\',;&}\]]+)'
+)
+
+
+def _mask(match: re.Match[str]) -> str:
+    separator = match.group(2)
+    closing = separator[-1] if separator and separator[-1] in "\"'" else ""
+    return f"{match.group(1)}{separator}***{closing}"
+
+
+def redact_secrets(text: str) -> str:
+    """Mask values of secret-looking keys inside a log message.
+
+    Handles ``key=value`` and ``"key": "value"`` shapes (including
+    ``Authorization: Bearer <token>``); leaves everything else untouched.
+    """
+    return _SECRET_PATTERN.sub(_mask, text)
+
+
+class SecretRedactionFilter(logging.Filter):
+    """Rewrite log records so secret-bearing values are masked.
+
+    Applied to every handler installed by :func:`setup_logging`, which
+    covers the plain-text and JSON formatters alike.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:  # pragma: no cover - malformed args must not break logging
+            return True
+        redacted = redact_secrets(message)
+        if redacted != message:
+            record.msg = redacted
+            record.args = ()
         return True
 
 
@@ -92,10 +137,12 @@ def setup_logging(settings: Settings) -> None:
         )
     )
     request_id_filter = RequestIdFilter()
+    redaction_filter = SecretRedactionFilter()
 
     console = logging.StreamHandler(sys.stdout)
     console.setFormatter(formatter)
     console.addFilter(request_id_filter)
+    console.addFilter(redaction_filter)
     app_logger.addHandler(console)
 
     if settings.log_file is not None:
@@ -108,6 +155,7 @@ def setup_logging(settings: Settings) -> None:
         )
         file_handler.setFormatter(formatter)
         file_handler.addFilter(request_id_filter)
+        file_handler.addFilter(redaction_filter)
         app_logger.addHandler(file_handler)
 
     # The request-logging middleware emits one structured line per request;

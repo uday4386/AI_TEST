@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
 
+    # ----------------------------------------------------------------- network
+    connectivity_timeout_seconds: float = Field(
+        default=10.0,
+        gt=0,
+        description="Timeout for target connectivity probes (module 1 verify).",
+    )
+
     # -------------------------------------------------------------------- cors
     # NoDecode disables pydantic-settings' JSON-only parsing of complex fields
     # so the validator below can accept both comma-separated strings (the
@@ -75,6 +82,7 @@ class Settings(BaseSettings):
     # ---------------------------------- security (milestone 2 / milestone 4)
     master_key: SecretStr | None = None
     runner_token: SecretStr | None = None
+    platform_token: SecretStr | None = None
 
     # ------------------------------------------------------------- validators
     @field_validator("log_level", mode="before")
@@ -132,6 +140,7 @@ class Settings(BaseSettings):
             "ai_api_key": masked(self.ai_api_key),
             "master_key": masked(self.master_key),
             "runner_token": masked(self.runner_token),
+            "platform_token": masked(self.platform_token),
         }
 
 

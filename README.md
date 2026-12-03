@@ -10,9 +10,11 @@ Because the browser engine runs locally, it can test `localhost` dev
 servers, private-network/intranet applications, and any other authorised
 development website.
 
-> **Status:** Milestone 1 (foundation) complete — backend skeleton,
-> configuration, logging, health endpoint, documentation and test suite.
-> See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased plan.
+> **Status:** Milestone 2 (data layer & application registry) complete —
+> PostgreSQL schema + Alembic migrations, application CRUD with live
+> connectivity verification, encrypted credential vault (Fernet at rest),
+> auth profiles, error envelope, readiness probe. 110 tests green on
+> SQLite **and** PostgreSQL 16. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Architecture at a glance
 
@@ -40,32 +42,38 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · API catalogue:
 | [`frontend/`](frontend/) | React + Vite SPA — scaffolded in Milestone 3. |
 | [`docs/`](docs/) | Architecture, roadmap, API reference, security design, development guide. |
 
-## Quick start (backend, Milestone 1)
+## Quick start (backend)
 
-Requires Python 3.12+.
+Requires Python 3.12+ and (for the data layer) PostgreSQL 16+.
 
 ```powershell
 cd backend
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
-Copy-Item .env.example .env
-uvicorn app.main:app --reload
+Copy-Item .env.example .env        # then set ATP_DATABASE_URL + ATP_MASTER_KEY
+createdb atp                       # PostgreSQL
+alembic upgrade head               # apply migrations
+uvicorn app.main:app --reload      # http://127.0.0.1:8000/docs
 ```
 
 Then open:
 
-- Health check: <http://127.0.0.1:8000/api/v1/health>
+- Health / readiness: <http://127.0.0.1:8000/api/v1/health> ·
+  <http://127.0.0.1:8000/api/v1/health/ready>
 - Interactive API docs: <http://127.0.0.1:8000/docs>
 
 Run the checks:
 
 ```powershell
-pytest        # backend test suite
+pytest        # backend test suite (110 tests; SQLite by default)
 ruff check .  # lint
 ```
 
-POSIX and detailed instructions (including troubleshooting):
+The backend also boots with **zero configuration** (no DB → DB endpoints
+answer `503 database_not_configured`), and the test suite runs on SQLite
+unless `ATP_TEST_DATABASE_URL` points at PostgreSQL. POSIX and detailed
+instructions (including troubleshooting):
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Roadmap
@@ -73,8 +81,8 @@ POSIX and detailed instructions (including troubleshooting):
 | Milestone | Theme | Status |
 |---|---|---|
 | M1 | Foundation: structure, config, logging, health, docs | ✅ |
-| M2 | PostgreSQL, migrations, application registry, credential vault | next |
-| M3 | React + Vite frontend foundation | planned |
+| M2 | PostgreSQL, migrations, application registry, credential vault | ✅ |
+| M3 | React + Vite frontend foundation | next |
 | M4 | Playwright runner, authentication manager, browser engine | planned |
 | M5 | AI explorer, scenario generation, selection manager | planned |
 | M6 | Execution engine, results/reporting, test history | planned |

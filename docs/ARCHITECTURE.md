@@ -176,7 +176,10 @@ The nine initial modules map onto packages and milestones as follows
 
 PostgreSQL, SQLAlchemy 2.0 typed models, Alembic migrations, UUID primary
 keys, `TIMESTAMPTZ` timestamps, JSONB for structured/evolving payloads.
-Implemented in Milestone 2; this is the agreed target design.
+**Implemented in Milestone 2**: models in `backend/app/models/`, baseline
+migration `0001_baseline` (verified: `alembic upgrade head` + `alembic
+check` report no drift on PostgreSQL 16; the suite also runs on SQLite via
+a JSONB variant type for zero-dependency test environments).
 
 ```
 applications ──< credentials ──< auth_profiles
@@ -193,7 +196,7 @@ applications ──< credentials ──< auth_profiles
 
 | Table | Key columns | Purpose / relationships |
 |---|---|---|
-| `applications` | `id` UUID PK, `name` (unique), `base_url`, `description`, `status` (`active/paused/archived`), `scope` JSONB (allowed hosts/path patterns), `created_at`, `updated_at` | Root aggregate; everything hangs off an application. |
+| `applications` | `id` UUID PK, `name` (unique), `base_url`, `description`, `status` (`active/paused/archived`), `scope` JSONB (allowed hosts/path patterns), `last_verification` JSONB, `last_verified_at` TIMESTAMPTZ, `created_at`, `updated_at` | Root aggregate; everything hangs off an application. `last_verification` caches the most recent connectivity probe (module 1). |
 | `credentials` | `id` PK, `application_id` FK→applications (CASCADE), `label`, `username`, `secret_encrypted` BYTEA (Fernet envelope of password/extra secrets), `auth_type` (`password/basic/token`), `created_at`, `updated_at`, `revoked_at` NULL | Secret material, encrypted at rest (docs/SECURITY.md). Never selected by plaintext-returning queries. |
 | `auth_profiles` | `id` PK, `application_id` FK, `credential_id` FK NULL, `name`, `login_url`, `method` (`form/basic/token`), `config` JSONB (selectors, field mapping, success criteria, post-login wait), `state_path` NULL | How to log in; `config` drives the runner's login executor. |
 | `explorations` | `id` PK, `application_id` FK, `status` (`queued/running/completed/failed/cancelled`), `ai_model`, `config` JSONB (depth, budgets, path filters), `stats` JSONB (pages, tokens, duration), `started_at`, `finished_at` | One autonomous exploration session. |
@@ -207,9 +210,10 @@ applications ──< credentials ──< auth_profiles
 | `artifacts` | `id` PK, `run_id` FK NULL, `result_id` FK NULL, `type` (`screenshot/trace/video/log/snapshot/report`), `path` TEXT, `created_at` | Files on local disk (artifact store under `backend/artifacts/`); rows hold metadata for listing/serving. |
 | `runner_tasks` | `id` PK, `kind` (`explore/execute_run/verify_login/verify_connectivity`), `application_id` FK, `payload` JSONB, `status` (`pending/leased/running/completed/failed/cancelled`), `run_id` FK NULL, `runner_id` NULL, `lease_expires_at` NULL, `attempts` INT, `created_at`, `updated_at` | Work queue between backend and runners; leasing uses `SELECT ... FOR UPDATE SKIP LOCKED`. |
 
-Migration policy: Alembic from Milestone 2; every schema change ships as a
-reviewable migration; `alembic upgrade head` runs on first backend start via
-a documented command (not auto-magic) to keep DB control explicit.
+Migration policy: Alembic (baseline shipped in Milestone 2); every schema
+change ships as a reviewable migration; `alembic upgrade head` is an
+explicit documented command (never auto-magic) to keep DB control visible.
+`alembic check` guards model↔schema drift in review.
 
 ## 7. REST API design
 

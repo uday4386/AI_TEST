@@ -4,8 +4,8 @@ Local development::
 
     uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
-The module exposes ``app`` (built by :func:`create_app`) so ASGI servers can
-import it directly. Tests build isolated instances through ``create_app``
+The module exposes ``app`` (built by :func:`create_app`) so ASGI servers
+can import it directly. Tests build isolated instances through ``create_app``
 with explicit settings.
 """
 
@@ -19,13 +19,24 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app import __version__
+from app.api.errors import (
+    app_error_handler,
+    http_exception_handler,
+    unhandled_exception_handler,
+    validation_exception_handler,
+)
 from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
+from app.core.errors import AppError
 from app.core.logging import reset_request_id, set_request_id, setup_logging
+from app.db.session import create_engine_from_settings
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +98,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     logger.info("Effective configuration: %s", settings.public_summary())
     yield
+    engine: AsyncEngine | None = getattr(app.state, "engine", None)
+    if engine is not None:
+        await engine.dispose()
     logger.info("Shutting down %s", settings.app_name)
 
 
@@ -110,6 +124,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.started_at = datetime.now(UTC)
 
+    # Database (Milestone 2): engine is None when ATP_DATABASE_URL is unset,
+    # and DB-backed endpoints then answer 503 database_not_configured.
+    engine = create_engine_from_settings(settings)
+    app.state.engine = engine
+    app.state.session_factory: async_sessionmaker[AsyncSession] | None = (
+        async_sessionmaker(engine, expire_on_commit=False) if engine is not None else None
+    )
+
+    # Error envelope handlers (docs/API.md).
+    app.add_exception_handler(AppError, app_error_handler)
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    app.add_exception_handler(RequestValidationError, validation_exception_handler)
+    app.add_exception_handler(Exception, unhandled_exception_handler)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -129,6 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "version": __version__,
             "api": API_V1_PREFIX,
             "health": f"{API_V1_PREFIX}/health",
+            "ready": f"{API_V1_PREFIX}/health/ready",
             "docs": "/docs",
         }
 

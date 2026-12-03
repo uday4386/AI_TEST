@@ -62,3 +62,25 @@ def test_unknown_route_returns_404(client: TestClient) -> None:
     response = client.get("/api/v1/does-not-exist")
 
     assert response.status_code == 404
+
+
+def test_readiness_without_database(client: TestClient) -> None:
+    """No ATP_DATABASE_URL: readiness stays 'ok' but reports not_configured."""
+    response = client.get("/api/v1/health/ready")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["checks"]["database"]["status"] == "not_configured"
+    assert body["checks"]["credential_vault"]["status"] == "not_configured"
+
+
+async def test_readiness_with_database(api) -> None:
+    """Configured database is probed live (SELECT 1)."""
+    response = await api.client.get("/api/v1/health/ready")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["checks"]["database"]["status"] == "ok"
+    assert body["checks"]["credential_vault"]["status"] == "configured"

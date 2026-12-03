@@ -65,9 +65,11 @@ URL) passes a validator before any request is made:
 
 - M1–M2: backend binds `127.0.0.1` by default (loopback only), so remote
   machines cannot reach it.
-- M3: optional platform token (`ATP_PLATFORM_TOKEN`) checked as
-  `Authorization: Bearer` for UI endpoints; when unset, the API stays open
-  on loopback (documented trade-off for a zero-config local tool).
+- Implemented in M2: optional platform token (`ATP_PLATFORM_TOKEN`) checked
+  as `Authorization: Bearer` (constant-time compare) for UI-facing
+  endpoints; when unset, the API stays open on loopback (documented
+  trade-off for a zero-config local tool). Health endpoints are never
+  guarded. M3 consumes it from the frontend.
 - CORS restricted to configured origins (default: local Vite dev/preview
   ports). No wildcard origin combined with credentials.
 - Runner endpoints (`/api/v1/runner/*`) require `X-Runner-Token`
@@ -105,8 +107,8 @@ URL) passes a validator before any request is made:
 | Milestone | Adds | Checklist item |
 |---|---|---|
 | M1 | config/logging | secrets masked in summary & repr ✅ |
-| M2 | vault, URL policy, redaction | ciphertext in DB; redaction filter; scope validator tests |
-| M3 | platform token | no secret in localStorage beyond session token; CORS locked |
+| M2 | vault, URL policy, redaction | ✅ ciphertext verified in PG (Fernet `gAAAA…`, plaintext absent); redaction filter active in logs; URL/scope validator unit-tested; platform token implemented early (constant-time compare); write-only secret APIs |
+| M3 | frontend secret handling | no secret in localStorage beyond session token; CORS locked to configured origins |
 | M4 | runner | lease token scoping; storageState handling; artifact pruning |
 | M5 | AI integration | prompt redaction; budget caps; no credentials in prompts |
 | M6 | reporting | artifact authz; report export contains no secrets |

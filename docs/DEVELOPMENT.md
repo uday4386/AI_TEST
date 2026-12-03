@@ -11,10 +11,11 @@ Windows machine; POSIX equivalents follow where they differ.
 | Python | 3.12+ | `py -3.12 --version` to check on Windows. |
 | Git | any recent | for cloning. |
 | Node.js | 20+ | only needed from Milestone 3 (frontend). |
-| PostgreSQL | 16+ | only needed from Milestone 2. Native install or Docker Desktop. |
+| PostgreSQL | 16+ | needed for the data layer (M2+). Native install or Docker Desktop. |
 
-> Note: the Milestone 1 backend runs without PostgreSQL; the database layer
-> arrives in Milestone 2.
+> Note: the backend **boots** without PostgreSQL (zero-config behaviour),
+> but DB-backed endpoints answer `503 database_not_configured` until
+> `ATP_DATABASE_URL` is set and migrations are applied (next section).
 
 ## Backend setup (Milestone 1)
 
@@ -33,9 +34,15 @@ pip install -e ".[dev]"
 
 # 3. Environment file
 Copy-Item .env.example .env
-# (edit .env if you want non-default settings; defaults boot with zero config)
+# (edit .env: set ATP_DATABASE_URL and ATP_MASTER_KEY for the data layer)
 
-# 4. Run the API
+# 4. Database: create it, generate a vault key, apply migrations
+createdb atp
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+#   -> paste the key as ATP_MASTER_KEY in .env
+alembic upgrade head
+
+# 5. Run the API
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -52,8 +59,29 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 Verify:
 
 - Swagger UI: http://127.0.0.1:8000/docs
-- Health: http://127.0.0.1:8000/api/v1/health
+- Liveness: http://127.0.0.1:8000/api/v1/health
+- Readiness (live DB probe): http://127.0.0.1:8000/api/v1/health/ready
 - Metadata: http://127.0.0.1:8000/
+
+## Database & migrations
+
+```powershell
+# Apply all migrations (reads ATP_DATABASE_URL from the environment or .env)
+alembic upgrade head
+
+# Inspect state
+alembic current
+alembic history
+
+# After changing models in app/models/, generate a new migration
+alembic revision --autogenerate -m "describe the change"
+
+# Guard against model/schema drift (fails if the DB is behind the models)
+alembic check
+```
+
+The connection URL is never stored in `alembic.ini`; it comes from
+`ATP_DATABASE_URL` at runtime (see `backend/alembic/env.py`).
 
 ## Backend checks
 
@@ -61,13 +89,19 @@ Verify:
 # Tests (from the backend/ directory)
 pytest
 
+# Run the integration suite against a dedicated PostgreSQL database instead
+# of the default per-test SQLite files:
+$env:ATP_TEST_DATABASE_URL = "postgresql+asyncpg://atp:atp@localhost:5432/atp_test"
+pytest
+
 # Lint
 ruff check .
-ruff format --check .   # optional; formatting enforcement lands with M2
+ruff format --check .   # optional; formatting enforcement lands with M3
 ```
 
-Expected on a clean checkout (Milestone 1): all tests pass (health, config,
-logging suites) and `ruff check` reports no findings.
+Expected on a clean checkout (Milestone 2): all 110 tests pass and
+`ruff check` reports no findings. The suite is hermetic - it creates and
+drops its own schema and never reads your `.env`.
 
 ## Configuration reference
 
@@ -84,9 +118,11 @@ All settings live in `app/core/config.py` (`Settings`) and are set via
 | `ATP_LOG_LEVEL` | `INFO` | Console/file log level. |
 | `ATP_LOG_FILE` | unset | Optional rotating log file path. |
 | `ATP_LOG_JSON` | `false` | Single-line JSON log records. |
-| `ATP_DATABASE_URL` | unset | PostgreSQL DSN (used from M2). |
+| `ATP_DATABASE_URL` | unset | PostgreSQL DSN (`postgresql+asyncpg://...`); also used by Alembic. |
+| `ATP_CONNECTIVITY_TIMEOUT_SECONDS` | `10` | Timeout for target connectivity probes. |
 | `ATP_AI_BASE_URL` / `ATP_AI_API_KEY` / `ATP_AI_MODEL` | OpenRouter base / unset | AI provider (used from M5). |
-| `ATP_MASTER_KEY` | unset | Fernet key for the credential vault (used from M2). |
+| `ATP_MASTER_KEY` | unset | Fernet key for the credential vault (required by credential endpoints). |
+| `ATP_PLATFORM_TOKEN` | unset | Optional Bearer token guarding UI-facing endpoints. |
 | `ATP_RUNNER_TOKEN` | unset | Runner ↔ backend shared secret (used from M4). |
 
 ## Project conventions

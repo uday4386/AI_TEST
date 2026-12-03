@@ -13,10 +13,14 @@ python -m venv .venv
 # source .venv/bin/activate       # Linux/macOS
 pip install -e ".[dev]"
 copy .env.example .env            # Windows  (cp on Linux/macOS)
+# set ATP_DATABASE_URL + ATP_MASTER_KEY in .env, then:
+createdb atp
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-Then open http://127.0.0.1:8000/docs and http://127.0.0.1:8000/api/v1/health.
+Then open http://127.0.0.1:8000/docs, http://127.0.0.1:8000/api/v1/health
+and http://127.0.0.1:8000/api/v1/health/ready.
 
 Full setup instructions, conventions and troubleshooting:
 [docs/DEVELOPMENT.md](../docs/DEVELOPMENT.md).

@@ -12,9 +12,10 @@ Base path: `/api/v1` · Interactive docs: `/docs` · OpenAPI schema:
   `{"error": {"code": str, "message": str, "details": object|null, "request_id": str}}`.
 - Collection endpoints are paginated: `?limit=50&offset=0` with a
   `{"items": [...], "total": n}` envelope.
-- Authentication: none in M1 (local single-user). M3 adds an optional
-  platform token (`Authorization: Bearer <token>`). Runner endpoints always
-  require `X-Runner-Token`.
+- Authentication: optional platform token implemented in Milestone 2
+  (`ATP_PLATFORM_TOKEN` → `Authorization: Bearer <token>`); when unset the
+  API stays open on loopback (zero-config local default). Health endpoints
+  are never guarded. Runner endpoints will require `X-Runner-Token` (M4).
 - Secrets are write-only: returned masked (`"********"`) or omitted entirely.
 
 **Milestone column** shows where each endpoint group lands. ✅ = implemented
@@ -26,7 +27,7 @@ now.
 |---|---|---|---|---|
 | GET | `/` | - | ✅ M1 | Service metadata (name, version, links). Not in OpenAPI. |
 | GET | `/api/v1/health` | - | ✅ M1 | Liveness: status, app identity, UTC timestamp, uptime seconds. |
-| GET | `/api/v1/health/ready` | - | M2 | Readiness: database connectivity, AI provider configured, runner fleet status. |
+| GET | `/api/v1/health/ready` | - | ✅ M2 | Readiness: live database probe (503 `degraded` on failure) + vault/AI/runner configuration state. |
 
 ### `GET /api/v1/health` — current response (200)
 
@@ -47,25 +48,25 @@ now.
 
 | Method | Path | Auth | Milestone | Description |
 |---|---|---|---|---|
-| GET | `/api/v1/applications` | platform | M2 | List registered applications. |
-| POST | `/api/v1/applications` | platform | M2 | Register app: `name`, `base_url`, `scope` (allowed hosts/path patterns). |
-| GET | `/api/v1/applications/{id}` | platform | M2 | Detail. |
-| PATCH | `/api/v1/applications/{id}` | platform | M2 | Update name/scope/status. |
-| DELETE | `/api/v1/applications/{id}` | platform | M2 | Archive (soft delete). |
-| POST | `/api/v1/applications/{id}/verify` | platform | M2 | Real connectivity probe (HTTP HEAD/GET, latency, TLS info); result persisted. |
+| GET | `/api/v1/applications` | platform | ✅ M2 | List registered applications (`limit`/`offset`/`include_archived`; `Page` envelope). |
+| POST | `/api/v1/applications` | platform | ✅ M2 | Register app: `name`, `base_url` (URL-policy validated), `scope` (allowed hosts/path patterns). 409 `duplicate_name`; 422 `invalid_target_url`. |
+| GET | `/api/v1/applications/{id}` | platform | ✅ M2 | Detail incl. `last_verification`. |
+| PATCH | `/api/v1/applications/{id}` | platform | ✅ M2 | Update name/base_url/description/status/scope (base_url revalidated against scope → 422 `scope_violation`). |
+| DELETE | `/api/v1/applications/{id}` | platform | ✅ M2 | Archive (soft delete; detail still returns the archived row). |
+| POST | `/api/v1/applications/{id}/verify` | platform | ✅ M2 | Real HTTP GET probe from this machine (localhost/LAN reachable); persists result; returns `{url, reachable, status_code, latency_ms, error, checked_at}`. |
 
 ## Credentials & auth profiles (module 2)
 
 | Method | Path | Auth | Milestone | Description |
 |---|---|---|---|---|
-| GET | `/api/v1/applications/{id}/credentials` | platform | M2 | List (secrets masked, never plaintext). |
-| POST | `/api/v1/applications/{id}/credentials` | platform | M2 | Create: `label`, `username`, `password` (write-only, Fernet-encrypted at rest). |
-| PATCH | `/api/v1/applications/{id}/credentials/{cid}` | platform | M2 | Update label/username/password. |
-| DELETE | `/api/v1/applications/{id}/credentials/{cid}` | platform | M2 | Revoke. |
-| GET | `/api/v1/applications/{id}/auth-profiles` | platform | M2 | List login strategies. |
-| POST | `/api/v1/applications/{id}/auth-profiles` | platform | M2 | Create: `login_url`, `method` (`form/basic/token`), selector/field `config`, optional `credential_id`. |
-| PATCH | `/api/v1/applications/{id}/auth-profiles/{pid}` | platform | M2 | Update. |
-| DELETE | `/api/v1/applications/{id}/auth-profiles/{pid}` | platform | M2 | Delete. |
+| GET | `/api/v1/applications/{id}/credentials` | platform | ✅ M2 | List (secrets masked, never plaintext; revoked included with `revoked_at`). |
+| POST | `/api/v1/applications/{id}/credentials` | platform | ✅ M2 | Create: `label`, `username`, `password` (write-only, Fernet-encrypted at rest). 503 `vault_not_configured` without `ATP_MASTER_KEY`. |
+| GET | `/api/v1/applications/{id}/credentials/{cid}` | platform | ✅ M2 | Detail (metadata only). |
+| PATCH | `/api/v1/applications/{id}/credentials/{cid}` | platform | ✅ M2 | Update label/username/password/auth_type (password re-encrypts). |
+| DELETE | `/api/v1/applications/{id}/credentials/{cid}` | platform | ✅ M2 | Revoke (stamps `revoked_at`; ciphertext kept for audit). |
+| GET | `/api/v1/applications/{id}/auth-profiles` | platform | ✅ M2 | List login strategies. |
+| POST | `/api/v1/applications/{id}/auth-profiles` | platform | ✅ M2 | Create: `login_url` (URL-policy validated), `method` (`form/basic/token`), selector/field `config`, optional `credential_id` (must belong to the app → 422 `invalid_credential`). |
+| GET/PATCH/DELETE | `/api/v1/applications/{id}/auth-profiles/{pid}` | platform | ✅ M2 | Detail / update / hard delete. |
 | POST | `/api/v1/applications/{id}/auth-profiles/{pid}/test` | platform | M4 | Queue a `verify_login` task; runner attempts a real login and reports success/failure + screenshot. |
 
 ## Exploration (module 4)

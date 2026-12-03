@@ -1,4 +1,4 @@
-"""Response models for the health endpoint."""
+"""Response models for the health endpoints."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ class AppInfo(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    """Payload returned by ``GET /api/v1/health``."""
+    """Payload returned by ``GET /api/v1/health`` (liveness)."""
 
     status: Literal["ok"] = Field(
         default="ok",
@@ -29,3 +29,24 @@ class HealthResponse(BaseModel):
         ge=0,
         description="Seconds elapsed since this application instance started.",
     )
+
+
+class DependencyCheck(BaseModel):
+    """Status of one dependency in the readiness report.
+
+    ``ok``/``error`` are live-probe results; ``configured``/
+    ``not_configured`` describe optional subsystems that are not (yet)
+    part of this service's request path.
+    """
+
+    status: Literal["ok", "error", "configured", "not_configured"]
+    detail: str | None = None
+
+
+class ReadinessResponse(BaseModel):
+    """Payload returned by ``GET /api/v1/health/ready``."""
+
+    status: Literal["ok", "degraded"] = Field(
+        description="'degraded' (HTTP 503) when a configured dependency fails its probe."
+    )
+    checks: dict[str, DependencyCheck]
