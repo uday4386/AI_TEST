@@ -101,6 +101,9 @@ Playwright (frontend) optional but welcome.
   traces on failure, DOM snapshot extractor (reused by M5).
 - Login verification task type (`verify_login`) end-to-end.
 - Demo target application under `tests/e2e/target/` (login + forms + CRUD).
+  A minimal session-login fixture already exists there (introduced early as
+  a sandbox demo aid); M4 expands it with forms/CRUD flows and wires the
+  runner's `verify_login` tasks to its stable selectors.
 - Windows notes validated in DEVELOPMENT.md.
 
 **Exit criteria:** runner logs into the demo app using a stored credential,
