@@ -100,6 +100,49 @@ describe('applications list', () => {
 })
 
 describe('register application dialog', () => {
+  it('submits a valid web link and confirms with a credentials next-step hint', async () => {
+    const user = userEvent.setup()
+    const { calls } = stubFetch([
+      readinessRoute,
+      {
+        match: '/api/v1/applications',
+        method: 'POST',
+        status: 201,
+        body: makeApplication({
+          name: 'Procurement Excellence',
+          base_url: 'https://example.pilogcloud.com/pe/login',
+        }),
+      },
+      {
+        match: '/api/v1/applications',
+        method: 'GET',
+        body: { items: [], total: 0 },
+      },
+    ])
+    renderApp('/applications')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Register application' }),
+    )
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText(/Name/), 'Procurement Excellence')
+    await user.type(
+      within(dialog).getByLabelText(/Base URL/),
+      'https://example.pilogcloud.com/pe/login',
+    )
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Register application' }),
+    )
+
+    await waitFor(() => {
+      expect(
+        calls.filter((call) => call.init?.method === 'POST'),
+      ).toHaveLength(1)
+    })
+    expect(await screen.findByText('Application registered')).toBeInTheDocument()
+    expect(screen.getByText(/store login credentials/)).toBeInTheDocument()
+  })
+
   it('validates the base URL client-side and never submits invalid data', async () => {
     const user = userEvent.setup()
     const { calls } = stubFetch([

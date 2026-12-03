@@ -175,6 +175,12 @@ export function ApplicationDetailPage() {
               target (localhost/LAN included).
             </p>
           )}
+          <p className="field-hint">
+            The probe runs <strong>from the machine hosting the backend</strong>
+            , so the target must be reachable from there — firewalled or
+            offline networks report unreachable even when the URL itself is
+            valid.
+          </p>
         </section>
 
         <section className="card">

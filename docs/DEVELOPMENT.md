@@ -177,3 +177,4 @@ All settings live in `app/core/config.py` (`Settings`) and are set via
 | Tests fail with import errors | Run `pytest` from the `backend/` directory (rootdir holds the pytest config). |
 | Playwright browser missing (M4+) | `playwright install chromium`. |
 | uvloop warnings on Windows | Expected; uvicorn falls back to the standard loop automatically. |
+| Connectivity probe reports unreachable for a public site | Probes run **from the backend machine**. Restricted sandbox networks firewall public egress (TLS handshake fails); the same probe succeeds when the backend runs on your own machine. Check DNS/firewall on the backend host, not the URL. |

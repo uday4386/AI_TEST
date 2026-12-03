@@ -59,7 +59,9 @@ export function ApplicationForm({ app, onClose }: ApplicationFormProps) {
       queryClient.invalidateQueries({ queryKey: ['applications'] })
       toast.notifySuccess(
         app ? 'Application updated' : 'Application registered',
-        data.name,
+        app
+          ? data.name
+          : `${data.name} — next: open the app to store login credentials (write-only, encrypted).`,
       )
       onClose()
     },
@@ -162,6 +164,11 @@ export function ApplicationForm({ app, onClose }: ApplicationFormProps) {
             {...register('description')}
           />
         </Field>
+        <p className="field-hint">
+          Any absolute http(s) web link works — localhost, private-network or
+          public URLs. Login credentials are stored separately on the
+          application&apos;s detail page (write-only, encrypted at rest).
+        </p>
         <details className="advanced">
           <summary>Scope restrictions (optional)</summary>
           <Field
