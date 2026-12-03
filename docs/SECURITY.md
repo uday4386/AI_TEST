@@ -109,6 +109,6 @@ URL) passes a validator before any request is made:
 | M1 | config/logging | secrets masked in summary & repr ✅ |
 | M2 | vault, URL policy, redaction | ✅ ciphertext verified in PG (Fernet `gAAAA…`, plaintext absent); redaction filter active in logs; URL/scope validator unit-tested; platform token implemented early (constant-time compare); write-only secret APIs |
 | M3 | frontend secret handling | no secret in localStorage beyond session token; CORS locked to configured origins |
-| M4 | runner | lease token scoping; storageState handling; artifact pruning |
+| M4 | runner | ✅ implemented: runner token has **no open mode** (503 `runner_not_configured` when `ATP_RUNNER_TOKEN` unset); vault credentials are decrypted into the lease response only - never persisted in `runner_tasks.payload`, never logged; artifact uploads are type-whitelisted, size-capped (64 MiB), name-sanitized and path-traversal-guarded, stored under the gitignored artifact root; `storageState` is accepted per task and kept in memory only. Per-run artifact pruning lands with the M6 run lifecycle. |
 | M5 | AI integration | prompt redaction; budget caps; no credentials in prompts |
 | M6 | reporting | artifact authz; report export contains no secrets |

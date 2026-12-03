@@ -84,6 +84,25 @@ class Settings(BaseSettings):
     runner_token: SecretStr | None = None
     platform_token: SecretStr | None = None
 
+    # ------------------------------ runner task queue & artifacts (milestone 4)
+    task_lease_seconds: float = Field(
+        default=120.0,
+        gt=0,
+        description=(
+            "How long a leased runner task stays leased without a heartbeat "
+            "before it returns to pending (docs/ARCHITECTURE.md section 8)."
+        ),
+    )
+    task_max_attempts: int = Field(
+        default=3,
+        ge=1,
+        description="Attempts before a failed task is marked failed instead of retried.",
+    )
+    artifact_dir: Path = Field(
+        default=Path("artifacts"),
+        description="Root of the artifact store; uploaded files live underneath.",
+    )
+
     # ------------------------------------------------------------- validators
     @field_validator("log_level", mode="before")
     @classmethod

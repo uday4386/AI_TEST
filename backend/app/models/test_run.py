@@ -87,8 +87,13 @@ class StepResult(Base):
     __tablename__ = "step_results"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    result_id: Mapped[uuid.UUID] = mapped_column(
+    # Run-based steps (M6) hang off a TestResult; standalone task steps (M4:
+    # verify_login / scenario tasks) set task_id instead.
+    result_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("test_results.id", ondelete="CASCADE"), index=True
+    )
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("runner_tasks.id", ondelete="CASCADE"), index=True
     )
     step_index: Mapped[int] = mapped_column(Integer)
     action: Mapped[str] = mapped_column(String(60))
@@ -100,4 +105,4 @@ class StepResult(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     log: Mapped[str | None] = mapped_column(Text)
 
-    result: Mapped[TestResult] = relationship(back_populates="steps")
+    result: Mapped[TestResult | None] = relationship(back_populates="steps")

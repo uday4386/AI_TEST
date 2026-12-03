@@ -10,7 +10,7 @@ deliverables. Module numbers refer to the nine initial modules in
 | M1 | Foundation | ✅ complete |
 | M2 | Data layer & application registry | ✅ complete |
 | M3 | Frontend foundation | ✅ complete |
-| M4 | Browser automation & runner | next |
+| M4 | Browser automation & runner | ✅ complete |
 | M5 | AI explorer & scenario generation | planned |
 | M6 | Execution, reporting & history | planned |
 | M7 | Hardening & packaging | planned |
@@ -119,7 +119,9 @@ typecheck + production build clean.
   complete/fail, artifact upload (multipart), all token-guarded.
 - Playwright engine: browser/context lifecycle, `storageState` auth via
   profiles, step executor for the declarative action language, screenshots +
-  traces on failure, DOM snapshot extractor (reused by M5).
+  traces on failure. *(Scope note: the DOM snapshot extractor moved to M5 -
+  the explorer is its first consumer, and shipping it here would mean dead
+  code in the runner until then.)*
 - Login verification task type (`verify_login`) end-to-end.
 - Demo target application under `tests/e2e/target/` (login + forms + CRUD).
   A minimal session-login fixture already exists there (introduced early as
@@ -127,9 +129,17 @@ typecheck + production build clean.
   runner's `verify_login` tasks to its stable selectors.
 - Windows notes validated in DEVELOPMENT.md.
 
-**Exit criteria:** runner logs into the demo app using a stored credential,
-executes a hand-written scenario, uploads artifacts; results visible via API;
-all lease/heartbeat edge cases (expiry, re-lease, cancel) tested.
+**Exit criteria (met):** runner logs into the demo app using a stored
+credential (verified live in the sandbox with a real Chromium against the
+demo target), executes a hand-written scenario, uploads artifacts; results
+visible via API; all lease/heartbeat edge cases tested (expiry re-queue,
+attempt exhaustion, re-lease by another runner, ownership 409s, cancel at
+queue level - the HTTP cancel endpoint lands with M6 run cancellation).
+
+**Scope adjustment (reported):** the DOM snapshot extractor listed above is
+deferred to M5 where the explorer consumes it; everything else in the M4
+scope shipped, including the gated real-browser E2E suite
+(`ATP_E2E_BROWSER=1`).
 
 ## Milestone 5 — AI explorer & scenario generation
 

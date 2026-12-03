@@ -8,15 +8,15 @@ Mounted routers (docs/API.md for the full catalogue):
 * ``auth_profiles``  - module 2: login strategy definitions.
 
 Planned additions: explorations + scenarios (M5), test runs/reports/
-history (M6), and the token-guarded ``runner`` protocol (M4). UI-facing
-routers are wrapped with the optional platform-token guard; the runner
-protocol will use its own ``X-Runner-Token`` instead.
+history (M6). UI-facing routers are wrapped with the optional
+platform-token guard; the runner protocol (M4) uses its own
+``X-Runner-Token`` guard instead and is never platform-guarded.
 """
 
 from fastapi import APIRouter, Depends
 
 from app.api.deps import require_platform_auth
-from app.api.v1.endpoints import applications, auth_profiles, credentials, health
+from app.api.v1.endpoints import applications, auth_profiles, credentials, health, runner
 
 api_router = APIRouter()
 
@@ -27,3 +27,7 @@ _platform_guard = [Depends(require_platform_auth)]
 api_router.include_router(applications.router, dependencies=_platform_guard)
 api_router.include_router(credentials.router, dependencies=_platform_guard)
 api_router.include_router(auth_profiles.router, dependencies=_platform_guard)
+
+# Runner protocol: guarded by X-Runner-Token inside the router itself
+# (no open mode - see app.api.deps.require_runner_auth).
+api_router.include_router(runner.router)

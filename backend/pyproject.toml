@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 license = { text = "MIT" }
 dependencies = [
     "fastapi>=0.115",
+    "python-multipart>=0.0.9",  # runner artifact uploads (multipart/form-data)
     "uvicorn[standard]>=0.30",
     "pydantic>=2.7",
     "pydantic-settings>=2.9",  # >=2.9 needed for the NoDecode annotation used by cors_origins
@@ -19,6 +20,11 @@ dependencies = [
     "asyncpg>=0.29",
     "alembic>=1.13",
     "cryptography>=42",
+    # Runner browser engine (M4). Installed with the backend so a single
+    # `pip install -e .` prepares both processes; the browser binaries
+    # themselves come from `playwright install chromium`. The runner imports
+    # it lazily, so API-only usage never pays the import cost.
+    "playwright>=1.49",
 ]
 
 [project.optional-dependencies]

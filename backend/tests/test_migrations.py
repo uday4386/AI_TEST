@@ -97,7 +97,7 @@ async def test_migration_records_head_revision(migrated_database: str) -> None:
     finally:
         await engine.dispose()
 
-    assert revision == "0001_baseline"
+    assert revision == "0002_runner_protocol"
 
 
 async def test_baseline_is_usable_by_the_orm(migrated_database: str) -> None:

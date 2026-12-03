@@ -15,7 +15,9 @@ from app.schemas.auth_profiles import (
     AuthProfileRead,
     AuthProfileUpdate,
 )
+from app.schemas.runner import TaskEnqueuedResponse
 from app.services import auth_profiles as service
+from app.services import runner_queue
 from app.services.auth_profiles import InvalidCredentialReference
 from app.services.url_policy import UrlPolicyError
 
@@ -106,6 +108,52 @@ async def update_auth_profile(
     except InvalidCredentialReference as exc:
         raise AppError(422, "invalid_credential", str(exc)) from exc
     return AuthProfileRead.model_validate(profile)
+
+
+@router.post(
+    "/{profile_id}/test",
+    response_model=TaskEnqueuedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Queue a verify_login task for this profile",
+)
+async def test_auth_profile(
+    application_id: uuid.UUID,
+    profile_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+) -> TaskEnqueuedResponse:
+    """Hand the profile to a runner for a real login attempt (M4).
+
+    The runner leases the task, performs the login with the vault
+    credential (injected into the lease response only, never persisted) and
+    reports success/failure plus a screenshot artifact.
+    """
+    await ensure_application(session, application_id)
+    profile = await service.get_auth_profile(session, application_id, profile_id)
+    if profile is None:
+        raise AppError(404, "not_found", f"auth profile {profile_id} not found")
+    payload = {
+        "profile_id": str(profile.id),
+        "login_url": profile.login_url,
+        "method": profile.method,
+        "config": profile.config,
+    }
+    if profile.credential_id is not None:
+        payload["credential_id"] = str(profile.credential_id)
+    task = await runner_queue.enqueue_task(
+        session,
+        kind="verify_login",
+        application_id=application_id,
+        payload=payload,
+    )
+    return TaskEnqueuedResponse(
+        task_id=task.id,
+        kind=task.kind,
+        status=task.status,
+        message=(
+            "verify_login queued; a running runner will attempt the login and "
+            "report the result with a screenshot artifact"
+        ),
+    )
 
 
 @router.delete(

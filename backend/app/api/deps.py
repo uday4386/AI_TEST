@@ -37,6 +37,38 @@ async def require_platform_auth(request: Request) -> None:
     )
 
 
+async def require_runner_auth(request: Request) -> None:
+    """Guard the runner protocol endpoints (``/api/v1/runner/*``).
+
+    Unlike the platform token, the runner token has **no open mode**: a
+    missing/empty ``ATP_RUNNER_TOKEN`` makes every runner endpoint answer
+    503 ``runner_not_configured``. The runner can execute scenarios with
+    stored credentials, so leaving the protocol open on loopback would be
+    a privilege escalation over the already-open UI API
+    (docs/SECURITY.md §3).
+    """
+    settings: Settings = request.app.state.settings
+    token = settings.runner_token
+    if token is None or not token.get_secret_value():
+        raise AppError(
+            status_code=503,
+            code="runner_not_configured",
+            message=(
+                "ATP_RUNNER_TOKEN is not set. Generate a shared secret and set it "
+                "in the backend .env and in the runner environment "
+                "(ATP_RUNNER_TOKEN=... python -m app.runner)."
+            ),
+        )
+    expected = token.get_secret_value()
+    provided = request.headers.get("x-runner-token", "")
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise AppError(
+            status_code=401,
+            code="unauthorized",
+            message="A valid runner token is required (X-Runner-Token header).",
+        )
+
+
 def build_vault(settings: Settings) -> CredentialVault:
     """Build a :class:`CredentialVault` from settings.
 

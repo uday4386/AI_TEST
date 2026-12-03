@@ -15,6 +15,7 @@ import type {
   HealthResponse,
   Page,
   ReadinessResponse,
+  TaskEnqueued,
 } from './types'
 
 // --- payloads ---
@@ -167,4 +168,10 @@ export const authProfilesApi = {
     apiFetch<void>(`/applications/${applicationId}/auth-profiles/${profileId}`, {
       method: 'DELETE',
     }),
+  /** Queue a verify_login task: a runner performs a real login attempt. */
+  test: (applicationId: string, profileId: string): Promise<TaskEnqueued> =>
+    apiFetch<TaskEnqueued>(
+      `/applications/${applicationId}/auth-profiles/${profileId}/test`,
+      { method: 'POST' },
+    ),
 }

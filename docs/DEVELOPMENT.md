@@ -99,9 +99,10 @@ ruff check .
 ruff format --check .   # optional; formatting enforcement lands with M3
 ```
 
-Expected on a clean checkout (Milestone 2): all 110 tests pass and
-`ruff check` reports no findings. The suite is hermetic - it creates and
-drops its own schema and never reads your `.env`.
+Expected on a clean checkout (Milestone 4): all 191 tests pass (7 browser
+E2E tests skip unless `ATP_E2E_BROWSER=1`) and `ruff check` reports no
+findings. The suite is hermetic - it creates and drops its own schema and
+never reads your `.env`.
 
 ## Frontend (Milestone 3)
 
@@ -132,6 +133,56 @@ Notes:
 - `npm run preview` serves the production bundle (same port) for a final
   check before deploying.
 
+## Test runner (Milestone 4)
+
+The runner is a separate process on the same machine as the API (it needs
+to reach your localhost/LAN targets and the backend):
+
+```bash
+cd backend
+# One-time: browser binaries for Playwright (~150 MB)
+playwright install chromium
+
+# Required env (PowerShell shown; use $env:VAR=... or a .env loader)
+$env:ATP_BACKEND_URL  = "http://127.0.0.1:8000"
+$env:ATP_RUNNER_TOKEN = "<same value as backend ATP_RUNNER_TOKEN>"
+# Optional
+$env:ATP_RUNNER_ID            = "my-runner"     # default runner-<host>-<pid>
+$env:ATP_RUNNER_CONCURRENCY   = "1"             # parallel tasks (1 Chromium/process)
+$env:ATP_HEADLESS             = "true"
+python -m app.runner
+```
+
+The backend must have `ATP_RUNNER_TOKEN` set, otherwise `/api/v1/runner/*`
+answers 503 `runner_not_configured` (deliberate: no open mode for the
+protocol that can hand out credentials).
+
+**Verify the loop:** register an application + credential in the UI, create
+a form auth profile with the login selectors, press **Test login** - the
+runner logs in for real and the screenshot/trace artifacts appear under
+`backend/artifacts/<task-id>/`. Watch the runner console for lease/progress/
+complete lines.
+
+**Restricted environments** (containers/CI where `playwright install`
+cannot download): point at any Chromium binary and pass sandbox flags:
+
+```bash
+ATP_CHROMIUM_EXECUTABLE=/path/to/chrome
+ATP_CHROMIUM_ARGS=--no-sandbox,--disable-gpu,--disable-dev-shm-usage
+```
+
+**Gated browser E2E tests** (skipped by default so the regular suite needs
+no browser binaries):
+
+```bash
+ATP_E2E_BROWSER=1 pytest tests/integration/test_runner_browser_e2e.py
+# plus ATP_CHROMIUM_EXECUTABLE / ATP_CHROMIUM_ARGS as above when needed
+```
+
+Windows: no `uvloop` anywhere in the runner (plain `asyncio.run`); artifact
+paths use `pathlib`; enable long paths in git if you keep artifacts inside
+the repo tree (they are gitignored by default).
+
 ## Configuration reference
 
 All settings live in `app/core/config.py` (`Settings`) and are set via
@@ -152,7 +203,10 @@ All settings live in `app/core/config.py` (`Settings`) and are set via
 | `ATP_AI_BASE_URL` / `ATP_AI_API_KEY` / `ATP_AI_MODEL` | OpenRouter base / unset | AI provider (used from M5). |
 | `ATP_MASTER_KEY` | unset | Fernet key for the credential vault (required by credential endpoints). |
 | `ATP_PLATFORM_TOKEN` | unset | Optional Bearer token guarding UI-facing endpoints. |
-| `ATP_RUNNER_TOKEN` | unset | Runner ↔ backend shared secret (used from M4). |
+| `ATP_RUNNER_TOKEN` | unset | Runner ↔ backend shared secret. **Required** for `/api/v1/runner/*` (503 `runner_not_configured` otherwise). |
+| `ATP_TASK_LEASE_SECONDS` | `120` | Lease duration for runner tasks (extended by heartbeats). |
+| `ATP_TASK_MAX_ATTEMPTS` | `3` | Attempts before a task is marked failed instead of re-queued. |
+| `ATP_ARTIFACT_DIR` | `artifacts` | Artifact store root (gitignored); runner uploads land here. |
 
 ## Project conventions
 
@@ -176,5 +230,8 @@ All settings live in `app/core/config.py` (`Settings`) and are set via
 | `pip install -e .` says requires Python >= 3.12 | Install Python 3.12+ and recreate the venv (`py -3.12 -m venv .venv --clear`). |
 | Tests fail with import errors | Run `pytest` from the `backend/` directory (rootdir holds the pytest config). |
 | Playwright browser missing (M4+) | `playwright install chromium`. |
+| Runner endpoints answer 503 `runner_not_configured` | Set `ATP_RUNNER_TOKEN` in the backend env/.env **and** the same value in the runner process env, then restart both. |
+| Runner fails to launch Chromium in a container/CI | Set `ATP_CHROMIUM_EXECUTABLE` to an available Chrome/Chromium binary and `ATP_CHROMIUM_ARGS=--no-sandbox,...` (sandboxed processes cannot use the default user-namespace sandbox). |
+| `verify_login` task fails with "auth profile references no credential" | The profile has no vault credential bound; bind one (or create the profile with `credential_id`) before testing. |
 | uvloop warnings on Windows | Expected; uvicorn falls back to the standard loop automatically. |
 | Connectivity probe reports unreachable for a public site | Probes run **from the backend machine**. Restricted sandbox networks firewall public egress (TLS handshake fails); the same probe succeeds when the backend runs on your own machine. Check DNS/firewall on the backend host, not the URL. |

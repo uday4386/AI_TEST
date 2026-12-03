@@ -74,6 +74,16 @@ export interface AuthProfile {
   updated_at: string
 }
 
+// --- runner protocol (M4) ---
+
+/** Response of POST .../auth-profiles/{pid}/test - work queued for a runner. */
+export interface TaskEnqueued {
+  task_id: string
+  kind: string
+  status: string
+  message: string
+}
+
 // --- health ---
 
 export interface AppInfo {

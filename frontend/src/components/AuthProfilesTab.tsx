@@ -44,6 +44,19 @@ export function AuthProfilesTab({ appId }: { appId: string }) {
     onError: (error) => toast.notifyError(error, 'Could not delete auth profile'),
   })
 
+  // M4: hand the profile to a running runner for a real login attempt.
+  const testMutation = useMutation({
+    mutationFn: (profile: AuthProfile) => authProfilesApi.test(appId, profile.id),
+    onSuccess: (task, profile) => {
+      toast.notifySuccess(
+        'Login verification queued',
+        `${profile.name}: task ${task.task_id.slice(0, 8)}… - a running runner will attempt the login and attach a screenshot.`,
+      )
+    },
+    onError: (error) =>
+      toast.notifyError(error, 'Could not queue login verification'),
+  })
+
   function credentialLabel(profile: AuthProfile): string {
     if (!profile.credential_id) {
       return '—'
@@ -58,8 +71,9 @@ export function AuthProfilesTab({ appId }: { appId: string }) {
     <div className="tab-panel">
       <div className="tab-toolbar">
         <p className="muted">
-          How the runner authenticates (M4+). Config is method-specific JSON —
-          for form login, typically selectors and success criteria.
+          How the runner authenticates. Config is method-specific JSON — for
+          form login, typically selectors and success criteria. “Test login”
+          queues a real verification attempt on any running runner.
         </p>
         <button
           type="button"
@@ -123,6 +137,15 @@ export function AuthProfilesTab({ appId }: { appId: string }) {
                   </td>
                   <td className="actions-col">
                     <div className="row-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={testMutation.isPending}
+                        title="Queue a verify_login task for a runner"
+                        onClick={() => testMutation.mutate(profile)}
+                      >
+                        {testMutation.isPending ? 'Testing…' : 'Test login'}
+                      </button>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"

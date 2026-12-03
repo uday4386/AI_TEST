@@ -67,7 +67,7 @@ now.
 | GET | `/api/v1/applications/{id}/auth-profiles` | platform | ✅ M2 | List login strategies. |
 | POST | `/api/v1/applications/{id}/auth-profiles` | platform | ✅ M2 | Create: `login_url` (URL-policy validated), `method` (`form/basic/token`), selector/field `config`, optional `credential_id` (must belong to the app → 422 `invalid_credential`). |
 | GET/PATCH/DELETE | `/api/v1/applications/{id}/auth-profiles/{pid}` | platform | ✅ M2 | Detail / update / hard delete. |
-| POST | `/api/v1/applications/{id}/auth-profiles/{pid}/test` | platform | M4 | Queue a `verify_login` task; runner attempts a real login and reports success/failure + screenshot. |
+| POST | `/api/v1/applications/{id}/auth-profiles/{pid}/test` | platform | ✅ M4 | Queue a `verify_login` task (202); runner attempts a real login and reports success/failure + screenshot artifact. |
 
 ## Exploration (module 4)
 
@@ -110,13 +110,25 @@ now.
 
 ## Runner protocol (internal, module 3/7)
 
-All require `X-Runner-Token`. Implemented from Milestone 4.
+All require `X-Runner-Token` (✅ M4). There is **no open mode**: with
+`ATP_RUNNER_TOKEN` unset these endpoints answer 503 `runner_not_configured`
+(the protocol can hand out decrypted credentials in lease responses, so it
+is never left unguarded - docs/SECURITY.md §3).
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/api/v1/runner/heartbeat` | `{runner_id, capabilities}`; extends leases of owned tasks. |
-| POST | `/api/v1/runner/tasks/lease` | Claim next `pending` task (`FOR UPDATE SKIP LOCKED`); 204 when none. |
-| POST | `/api/v1/runner/tasks/{tid}/progress` | Stream step results during execution. |
-| POST | `/api/v1/runner/tasks/{tid}/complete` | Final status + summary. |
-| POST | `/api/v1/runner/tasks/{tid}/fail` | Failure with error detail. |
-| POST | `/api/v1/runner/artifacts` | Multipart upload (screenshot/trace/log); returns artifact id. |
+| POST | `/api/v1/runner/heartbeat` | ✅ M4 `{runner_id, capabilities}`; extends leases of owned tasks; returns `{runner_id, refreshed, server_time}`. |
+| POST | `/api/v1/runner/tasks/lease` | ✅ M4 Claim next `pending` task (`FOR UPDATE SKIP LOCKED` on PostgreSQL); 204 when none. Increments `attempts` per claim. |
+| POST | `/api/v1/runner/tasks/{tid}/progress` | ✅ M4 Stream step results (`step_results` upserted by `step_index`); first call flips `leased` → `running`. |
+| POST | `/api/v1/runner/tasks/{tid}/complete` | ✅ M4 Final status + `summary` JSON (e.g. `{"success": true, "steps_passed": 6}`). |
+| POST | `/api/v1/runner/tasks/{tid}/fail` | ✅ M4 Failure with error detail; `retryable: true` re-queues while attempts remain. |
+| POST | `/api/v1/runner/artifacts` | ✅ M4 Multipart (`task_id`, `type`, `file`); 64 MiB cap; returns `{id, type, size_bytes}`. |
+
+Lease semantics (docs/ARCHITECTURE.md §8): leases last
+`ATP_TASK_LEASE_SECONDS` (default 120) and are extended by heartbeats; a
+lapsed lease returns the task to `pending`, and tasks past
+`ATP_TASK_MAX_ATTEMPTS` (default 3) are marked `failed`. Reporting on a
+task you do not own answers 409 `task_not_owned`. When a task payload
+references `credential_id`, the lease response additionally carries the
+decrypted `credential` (`username`/`secret`/`auth_type`) - **in memory only,
+never persisted** into `runner_tasks.payload` or logs (docs/SECURITY.md §4).
