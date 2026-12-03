@@ -83,7 +83,7 @@ typecheck + bundle). See [frontend/README.md](frontend/README.md).
 Run the checks:
 
 ```powershell
-pytest        # backend test suite (191 tests; SQLite by default)
+pytest        # backend test suite (193 tests; SQLite by default)
 ruff check .  # lint
 ```
 

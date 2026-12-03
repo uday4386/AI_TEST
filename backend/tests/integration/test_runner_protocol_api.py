@@ -555,6 +555,45 @@ async def test_auth_profile_test_includes_credential_id(harness) -> None:
         assert task.payload["credential_id"] == credential.json()["id"]
 
 
+async def test_runner_tasks_list_and_detail(harness) -> None:
+    task_id, app_id = await _enqueue(harness)
+    response = await harness.client.get(
+        "/api/v1/runner-tasks", params={"application_id": app_id}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 1
+    assert body["items"][0]["id"] == task_id
+    assert body["items"][0]["status"] == "pending"
+
+    detail = await harness.client.get(f"/api/v1/runner-tasks/{task_id}")
+    assert detail.status_code == 200
+    assert detail.json()["kind"] == "verify_login"
+
+    missing = await harness.client.get(f"/api/v1/runner-tasks/{uuid.uuid4()}")
+    assert missing.status_code == 404
+
+    bad = await harness.client.get(
+        "/api/v1/runner-tasks", params={"status": "nope"}
+    )
+    assert bad.status_code == 422
+    assert bad.json()["error"]["code"] == "invalid_status"
+
+
+async def test_runner_tasks_read_is_platform_guarded(api_factory, tmp_path) -> None:
+    guarded = await api_factory(
+        runner_token=SecretStr(RUNNER_TOKEN),
+        platform_token=SecretStr("platform-token"),
+        artifact_dir=tmp_path / "artifacts",
+    )
+    response = await guarded.client.get("/api/v1/runner-tasks")
+    assert response.status_code == 401
+    response = await guarded.client.get(
+        "/api/v1/runner-tasks", headers={"Authorization": "Bearer platform-token"}
+    )
+    assert response.status_code == 200
+
+
 async def test_auth_profile_test_unknown_profile_404(harness) -> None:
     created = await harness.client.post(
         "/api/v1/applications",

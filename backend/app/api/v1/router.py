@@ -16,7 +16,14 @@ platform-token guard; the runner protocol (M4) uses its own
 from fastapi import APIRouter, Depends
 
 from app.api.deps import require_platform_auth
-from app.api.v1.endpoints import applications, auth_profiles, credentials, health, runner
+from app.api.v1.endpoints import (
+    applications,
+    auth_profiles,
+    credentials,
+    health,
+    runner,
+    runner_tasks,
+)
 
 api_router = APIRouter()
 
@@ -27,6 +34,7 @@ _platform_guard = [Depends(require_platform_auth)]
 api_router.include_router(applications.router, dependencies=_platform_guard)
 api_router.include_router(credentials.router, dependencies=_platform_guard)
 api_router.include_router(auth_profiles.router, dependencies=_platform_guard)
+api_router.include_router(runner_tasks.router, dependencies=_platform_guard)
 
 # Runner protocol: guarded by X-Runner-Token inside the router itself
 # (no open mode - see app.api.deps.require_runner_auth).

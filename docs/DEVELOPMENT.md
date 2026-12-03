@@ -99,7 +99,7 @@ ruff check .
 ruff format --check .   # optional; formatting enforcement lands with M3
 ```
 
-Expected on a clean checkout (Milestone 4): all 191 tests pass (7 browser
+Expected on a clean checkout (Milestone 4): all 193 tests pass (7 browser
 E2E tests skip unless `ATP_E2E_BROWSER=1`) and `ruff check` reports no
 findings. The suite is hermetic - it creates and drops its own schema and
 never reads your `.env`.

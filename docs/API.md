@@ -124,6 +124,13 @@ is never left unguarded - docs/SECURITY.md §3).
 | POST | `/api/v1/runner/tasks/{tid}/fail` | ✅ M4 Failure with error detail; `retryable: true` re-queues while attempts remain. |
 | POST | `/api/v1/runner/artifacts` | ✅ M4 Multipart (`task_id`, `type`, `file`); 64 MiB cap; returns `{id, type, size_bytes}`. |
 
+### Task queue reads (platform-facing)
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/api/v1/runner-tasks` | platform | ✅ M4 List tasks (filters: `application_id`, `status`, `limit`, `offset`); returns `{items, total}`. |
+| GET | `/api/v1/runner-tasks/{tid}` | platform | ✅ M4 Task detail: kind, status, attempts, `summary`, `error`, timestamps. |
+
 Lease semantics (docs/ARCHITECTURE.md §8): leases last
 `ATP_TASK_LEASE_SECONDS` (default 120) and are extended by heartbeats; a
 lapsed lease returns the task to `pending`, and tasks past
