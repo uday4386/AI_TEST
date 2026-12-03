@@ -10,7 +10,7 @@ Windows machine; POSIX equivalents follow where they differ.
 |---|---|---|
 | Python | 3.12+ | `py -3.12 --version` to check on Windows. |
 | Git | any recent | for cloning. |
-| Node.js | 20+ | only needed from Milestone 3 (frontend). |
+| Node.js | 20+ (sandbox verified on 22 LTS) | frontend UI (M3+): `npm install`, dev server on :5173, Vitest. |
 | PostgreSQL | 16+ | needed for the data layer (M2+). Native install or Docker Desktop. |
 
 > Note: the backend **boots** without PostgreSQL (zero-config behaviour),
@@ -102,6 +102,35 @@ ruff format --check .   # optional; formatting enforcement lands with M3
 Expected on a clean checkout (Milestone 2): all 110 tests pass and
 `ruff check` reports no findings. The suite is hermetic - it creates and
 drops its own schema and never reads your `.env`.
+
+## Frontend (Milestone 3)
+
+```bash
+cd frontend
+npm install
+npm run dev          # http://localhost:5173 — proxies /api to http://127.0.0.1:8000
+```
+
+The dev server binds `0.0.0.0:5173` with `allowedHosts` enabled, so it also
+works behind LAN hosts, tunnels or preview proxies. The backend must be
+running on `:8000` (previous section) for data to appear.
+
+Checks (from `frontend/`):
+
+```bash
+npm test             # Vitest + Testing Library (32 tests, jsdom)
+npm run build        # tsc --noEmit (strict) + production bundle into dist/
+```
+
+Notes:
+
+- Browser code only ever calls the relative `/api/v1` — the Vite proxy
+  forwards it, so no CORS configuration is needed anywhere.
+- Override the API origin only when the backend lives on a different host:
+  copy `frontend/.env.example` to `frontend/.env` and set
+  `VITE_API_BASE_URL`.
+- `npm run preview` serves the production bundle (same port) for a final
+  check before deploying.
 
 ## Configuration reference
 

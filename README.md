@@ -10,11 +10,13 @@ Because the browser engine runs locally, it can test `localhost` dev
 servers, private-network/intranet applications, and any other authorised
 development website.
 
-> **Status:** Milestone 2 (data layer & application registry) complete —
-> PostgreSQL schema + Alembic migrations, application CRUD with live
-> connectivity verification, encrypted credential vault (Fernet at rest),
-> auth profiles, error envelope, readiness probe. 110 tests green on
-> SQLite **and** PostgreSQL 16. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status:** Milestone 3 (frontend foundation) complete — React 19 + Vite +
+> TypeScript control UI: dashboard with live readiness, application
+> registration with connectivity probes, credential vault (write-only
+> secrets), auth profiles, error/request-id surfacing. Backend: PostgreSQL
+> schema + Alembic migrations, encrypted vault (Fernet at rest), error
+> envelope, readiness probe. **142 tests green** (110 backend on SQLite and
+> PostgreSQL 16 + 32 frontend). See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Architecture at a glance
 
@@ -39,7 +41,7 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · API catalogue:
 | Path | Contents |
 |---|---|
 | [`backend/`](backend/) | FastAPI control plane (app factory, config, logging, API v1, pytest suite). Runner package lands here in M4. |
-| [`frontend/`](frontend/) | React + Vite SPA — scaffolded in Milestone 3. |
+| [`frontend/`](frontend/) | React + Vite + TypeScript control UI (dashboard, applications, credentials, auth profiles). |
 | [`docs/`](docs/) | Architecture, roadmap, API reference, security design, development guide. |
 
 ## Quick start (backend)
@@ -62,6 +64,21 @@ Then open:
 - Health / readiness: <http://127.0.0.1:8000/api/v1/health> ·
   <http://127.0.0.1:8000/api/v1/health/ready>
 - Interactive API docs: <http://127.0.0.1:8000/docs>
+
+## Quick start (frontend)
+
+Requires Node.js 20+ and the backend running from the section above.
+
+```powershell
+cd frontend
+npm install
+npm run dev            # http://localhost:5173 — proxies /api to :8000
+```
+
+Open <http://localhost:5173>: register an application, store a credential
+(write-only secret), and run a connectivity probe — all without touching the
+API by hand. Checks: `npm test` (Vitest) and `npm run build` (strict
+typecheck + bundle). See [frontend/README.md](frontend/README.md).
 
 Run the checks:
 

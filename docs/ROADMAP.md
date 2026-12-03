@@ -9,8 +9,8 @@ deliverables. Module numbers refer to the nine initial modules in
 |---|---|---|
 | M1 | Foundation | ✅ complete |
 | M2 | Data layer & application registry | ✅ complete |
-| M3 | Frontend foundation | next |
-| M4 | Browser automation & runner | planned |
+| M3 | Frontend foundation | ✅ complete |
+| M4 | Browser automation & runner | next |
 | M5 | AI explorer & scenario generation | planned |
 | M6 | Execution, reporting & history | planned |
 | M7 | Hardening & packaging | planned |
@@ -70,21 +70,42 @@ application registered, credential stored (ciphertext inspected directly in
 PG, vault round-trip verified), connectivity probe succeeded end-to-end
 over live HTTP; suite green on both databases.
 
-## Milestone 3 — Frontend foundation
+## Milestone 3 — Frontend foundation ✅
 
 **Modules:** none directly; UI for M2 capabilities.
 
-**Scope**
+**Scope (delivered)**
 
-- Vite + React + TypeScript scaffold (`frontend/`), routing, layout/nav,
-  design system basics, dev proxy to `/api/v1`.
-- Pages: Dashboard shell, Applications list/detail, credential management
-  (write-only secret inputs), connectivity status.
-- Error/loading states, request-id surfacing in error toasts.
+- Vite 6 + React 19 + TypeScript (strict) scaffold in `frontend/`; React
+  Router 7 routes (Dashboard, Applications, Application detail, Settings,
+  404); sidebar layout with live backend-status dot; hand-rolled CSS design
+  system (tokens/base/components); dev proxy `/api` → `http://127.0.0.1:8000`
+  (relative URLs only — no CORS, no localhost calls from browser code).
+- TanStack Query 5 server state: central query keys with `['applications']`
+  subtree invalidation, `keepPreviousData` pagination, 30 s readiness
+  polling. Typed API client mirroring the M2 schemas; `ApiError` carries
+  status/code/details/request-id from the error envelope; readiness 503
+  (degraded) parsed as payload, not error.
+- Pages: dashboard shell (readiness checks, backend identity/uptime, recent
+  applications), applications list (register/edit/archive, live verify probes
+  with latency, filter, pagination), detail workspace (connectivity panel,
+  credentials vault tab with write-only `SecretInput` + revoke, auth-profiles
+  tab with credential binding + JSON config), settings shell (env-var config
+  state, token documentation).
+- Forms: react-hook-form + Zod mirroring backend Pydantic constraints;
+  server 422s mapped back to fields (`duplicate_name`, `invalid_target_url`,
+  `scope_violation`).
+- Error/loading/empty states throughout; error toasts surface backend `code`
+  + `request_id` (docs/API.md envelope).
+- Tests: 32 Vitest + Testing Library tests (API contract, validation schemas,
+  formatters, app-level smoke incl. client-side validation blocking bad
+  POSTs). The optional Playwright browser E2E is deferred to M4, where the
+  browser binaries and runner land.
 
-**Exit criteria:** a user can register an app and credentials entirely in the
-UI against a locally running backend; forms validated; E2E smoke test with
-Playwright (frontend) optional but welcome.
+**Exit criteria (met):** an application and its credentials can be registered
+end-to-end in the UI against a live backend (verified in the sandbox against
+the PostgreSQL-backed API and the demo target app); forms validated; strict
+typecheck + production build clean.
 
 ## Milestone 4 — Browser automation & runner
 

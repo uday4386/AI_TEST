@@ -110,10 +110,10 @@ available via REST).
 | Server | Uvicorn | `uvicorn app.main:app`; `--reload` in development. |
 | Config | pydantic-settings | `ATP_`-prefixed env vars + `.env`; secrets as `SecretStr`. |
 | Browser automation | Playwright (Python, async API) | Chromium first; `storageState` for authenticated sessions. |
-| Frontend | React + Vite + TypeScript | Scaffolded in Milestone 3 (`frontend/`). |
+| Frontend | React + Vite + TypeScript | Implemented in Milestone 3 (`frontend/`): React 19, Vite 6, strict TS, React Router 7, TanStack Query 5, react-hook-form + Zod, Vitest + Testing Library. |
 | Database | PostgreSQL | SQLAlchemy 2.0 (typed ORM) + Alembic migrations (Milestone 2). |
 | AI | OpenRouter-compatible REST | Configurable `base_url`/`api_key`/`model`; JSON-schema-validated outputs. |
-| Testing (of the platform itself) | pytest, httpx, Ruff | Plus an E2E demo target app (Milestone 4). |
+| Testing (of the platform itself) | pytest, httpx, Ruff; Vitest + Testing Library (frontend) | Plus an E2E demo target app (Milestone 4); Playwright browser E2E lands with the runner. |
 
 ## 4. Repository layout
 
@@ -127,8 +127,14 @@ available via REST).
 │   ├── API.md            endpoint catalogue and conventions
 │   ├── SECURITY.md       credential storage and security design
 │   └── DEVELOPMENT.md    local setup, run/test/lint commands
-├── frontend/             React + Vite SPA (scaffolded in Milestone 3)
-│   └── README.md         planned pages/components and scaffold commands
+├── frontend/             React + Vite SPA (Milestone 3 ✅)
+│   ├── vite.config.ts    dev proxy /api → :8000 + Vitest config
+│   ├── src/api/          typed client (ApiError), endpoints, schema mirrors
+│   ├── src/components/   layout, forms, tabs, UI primitives, toasts
+│   ├── src/lib/          formatting, Zod validation, query keys
+│   ├── src/pages/        Dashboard, Applications (+ detail), Settings, 404
+│   ├── src/styles/       design tokens / base / components CSS
+│   └── src/test/         setup, fetch stub, fixtures, render helpers
 └── backend/
     ├── pyproject.toml    packaging, deps, pytest/ruff config
     ├── .env.example      documented environment template
