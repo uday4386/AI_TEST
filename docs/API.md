@@ -69,29 +69,49 @@ now.
 | GET/PATCH/DELETE | `/api/v1/applications/{id}/auth-profiles/{pid}` | platform | ✅ M2 | Detail / update / hard delete. |
 | POST | `/api/v1/applications/{id}/auth-profiles/{pid}/test` | platform | ✅ M4 | Queue a `verify_login` task (202); runner attempts a real login and reports success/failure + screenshot artifact. |
 
-## Exploration (module 4)
+## Exploration (module 4) ✅ M5
 
 | Method | Path | Auth | Milestone | Description |
 |---|---|---|---|---|
-| POST | `/api/v1/applications/{id}/explorations` | platform | M5 | Start exploration (`config`: depth, page/token budgets, path filters). |
-| GET | `/api/v1/applications/{id}/explorations` | platform | M5 | List with status/stats. |
-| GET | `/api/v1/explorations/{id}` | platform | M5 | Detail incl. stats (pages, tokens, duration). |
-| GET | `/api/v1/explorations/{id}/app-map` | platform | M5 | Pages + features graph discovered. |
-| GET | `/api/v1/explorations/{id}/events` | platform | M5 | SSE stream: progress events (page visited, features found, done). |
-| POST | `/api/v1/explorations/{id}/cancel` | platform | M5 | Cancel running exploration. |
+| POST | `/api/v1/applications/{id}/explorations` | platform | ✅ M5 | Start exploration (202): `config` = `start_url` (defaults to base_url), `max_pages` (1–200), `depth` (0–6), `max_tokens` (1k–5M), `path_filters` (absolute prefixes), `auth_profile_id`. Unknown keys / out-of-scope URLs / bad budgets → 422 `invalid_exploration_config` (schema-level violations → `validation_error`). Queues an `explore` runner task. |
+| GET | `/api/v1/applications/{id}/explorations` | platform | ✅ M5 | List with status/stats (filter `status`, `limit`, `offset`). |
+| GET | `/api/v1/explorations/{id}` | platform | ✅ M5 | Detail incl. stats (pages, features, tokens, per-page errors, prompt versions, AI model). |
+| GET | `/api/v1/explorations/{id}/app-map` | platform | ✅ M5 | Pages + features discovered (empty until the exploration completes). |
+| GET | `/api/v1/explorations/{id}/events` | platform | ✅ M5 | **SSE** (`text/event-stream`) progress: `progress` events (status, pages, features, total_tokens) on every change, then `done`/`timeout`. Polls the DB (single-instance tool). |
+| POST | `/api/v1/explorations/{id}/cancel` | platform | ✅ M5 | Cancel a queued/running exploration: cancels the runner task **and** signals any in-flight AI synthesis. Idempotent on terminal states. |
 
-## Scenarios (modules 5 & 6)
+> **Exploration lifecycle.** `POST` queues an `explore` task (202). A runner
+> leases it, crawls within the app scope, uploads one `snapshot` artifact per
+> page (DOM summary, **never input values**) and completes. The backend then
+> runs AI synthesis as a background task: each snapshot is analysed with the
+> versioned explorer prompt, validated against a strict schema (bounded
+> self-healing retry), and persisted as `pages` + `features`. Statuses:
+> `queued → running → completed | failed | cancelled`. If no AI provider is
+> configured, synthesis fails the exploration with `ai_not_configured` in
+> `stats.error` (the crawl artifacts are still kept).
+
+## Scenarios (modules 5 & 6) ✅ M5
 
 | Method | Path | Auth | Milestone | Description |
 |---|---|---|---|---|
-| POST | `/api/v1/applications/{id}/scenarios/generate` | platform | M5 | AI-generate scenarios from an exploration/app map (or all features); validated before persistence. |
-| GET | `/api/v1/applications/{id}/scenarios` | platform | M5 | List/filter by `status`, `category`, `selected`. |
-| GET | `/api/v1/scenarios/{id}` | platform | M5 | Detail incl. structured steps + rationale. |
-| PATCH | `/api/v1/scenarios/{id}` | platform | M5 | Edit title/steps/status/`selected` (approve, reject, archive, select/deselect). |
-| POST | `/api/v1/scenarios/{id}/approve` | platform | M5 | status → approved. |
-| POST | `/api/v1/scenarios/{id}/reject` | platform | M5 | status → rejected. |
-| POST | `/api/v1/applications/{id}/scenarios/select` | platform | M5 | Bulk select/deselect by ids. |
-| DELETE | `/api/v1/scenarios/{id}` | platform | M5 | Archive. |
+| POST | `/api/v1/applications/{id}/scenarios/generate` | platform | ✅ M5 | Queue AI generation (202) from a **completed** exploration: `{exploration_id, category?}`. Not-completed → 409 `exploration_not_completed`. Queues a `generate_scenarios` task (runner-executed). |
+| GET | `/api/v1/applications/{id}/scenarios` | platform | ✅ M5 | List/filter by `status`, `category`, `selected`, `exploration_id` (bad filter → 422 `invalid_status`/`invalid_category`). |
+| GET | `/api/v1/scenarios/{id}` | platform | ✅ M5 | Detail incl. structured steps + rationale. |
+| PATCH | `/api/v1/scenarios/{id}` | platform | ✅ M5 | Edit `title`/`category`/`priority`/`rationale`/`selected`/`steps`/`status`. Step lists are re-validated against the runner action language (422 `validation_error`); illegal status transitions → 409 `invalid_transition`. |
+| POST | `/api/v1/scenarios/{id}/approve` | platform | ✅ M5 | status → approved. |
+| POST | `/api/v1/scenarios/{id}/reject` | platform | ✅ M5 | status → rejected. |
+| POST | `/api/v1/applications/{id}/scenarios/select` | platform | ✅ M5 | Bulk-select by `scenario_ids` for the next run; deselects the rest of the app's selection set. Archived scenarios are skipped. Unknown ids → 404. |
+| DELETE | `/api/v1/scenarios/{id}` | platform | ✅ M5 | Archive (soft delete; restorable to `draft`). |
+| GET | `/api/v1/scenarios/tasks/{task_id}` | platform | ✅ M5 | Generation-task status + result summary (created ids, quarantined specs, token usage, model, prompt version). |
+| POST | `/api/v1/scenarios/tasks/{task_id}/cancel` | platform | ✅ M5 | Cancel a pending/leased generation task (never touches the exploration). |
+
+> **Generation validation.** Generated scenarios are validated **before**
+> persistence: the strict-JSON batch is checked against the shared step
+> schema (`app/schemas/steps.py`, the same action language the runner
+> executes). Invalid output triggers a bounded self-healing retry (the
+> validation error is fed back to the model); survivors are deduped
+> (intra-batch + against existing scenarios) and persisted as `draft`. Specs
+> that still fail are **quarantined** with their errors and never executed.
 
 ## Test runs, results, history (modules 7–9)
 

@@ -8,7 +8,9 @@ import { AuthProfilesTab } from '../components/AuthProfilesTab'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { CredentialsTab } from '../components/CredentialsTab'
 import { ErrorState } from '../components/ErrorState'
+import { ExplorationsTab } from '../components/ExplorationsTab'
 import { LoadingState } from '../components/LoadingState'
+import { ScenariosTab } from '../components/ScenariosTab'
 import { StatusBadge, VerificationBadge } from '../components/StatusBadge'
 import { useToast } from '../components/toasts'
 import {
@@ -18,13 +20,15 @@ import {
 } from '../lib/format'
 import { queryKeys } from '../lib/queryKeys'
 
-/** Application workspace: overview + connectivity + credentials + auth profiles. */
+type DetailTab = 'credentials' | 'profiles' | 'explorations' | 'scenarios'
+
+/** Application workspace: overview + connectivity + credentials + auth profiles + AI explorer + scenarios. */
 export function ApplicationDetailPage() {
   const { id = '' } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const toast = useToast()
-  const [tab, setTab] = useState<'credentials' | 'profiles'>('credentials')
+  const [tab, setTab] = useState<DetailTab>('credentials')
   const [editOpen, setEditOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
 
@@ -216,27 +220,36 @@ export function ApplicationDetailPage() {
         </section>
       </div>
 
-      <div className="tabs">
-        <button
-          type="button"
-          className={tab === 'credentials' ? 'tab active' : 'tab'}
-          onClick={() => setTab('credentials')}
-        >
-          Credentials
-        </button>
-        <button
-          type="button"
-          className={tab === 'profiles' ? 'tab active' : 'tab'}
-          onClick={() => setTab('profiles')}
-        >
-          Auth profiles
-        </button>
+      <div className="tabs" role="tablist" aria-label="Application sections">
+        {(
+          [
+            ['credentials', 'Credentials'],
+            ['profiles', 'Auth profiles'],
+            ['explorations', 'Explorations'],
+            ['scenarios', 'Scenarios'],
+          ] as Array<[DetailTab, string]>
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={tab === value}
+            className={tab === value ? 'tab active' : 'tab'}
+            onClick={() => setTab(value)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
       {tab === 'credentials' ? (
         <CredentialsTab appId={id} />
-      ) : (
+      ) : tab === 'profiles' ? (
         <AuthProfilesTab appId={id} />
+      ) : tab === 'explorations' ? (
+        <ExplorationsTab appId={id} />
+      ) : (
+        <ScenariosTab appId={id} />
       )}
 
       {editOpen ? (

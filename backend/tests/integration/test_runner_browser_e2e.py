@@ -43,6 +43,7 @@ LOGIN_PAGE = """<!doctype html>
 <html><head><title>Acme Demo - Sign in</title></head>
 <body>
   <h1>Sign in</h1>
+  <a id="home-link" href="/">Home</a>
   <form method="post" action="/login">
     <input id="username" name="username" type="text">
     <input id="password" name="password" type="password">
@@ -67,7 +68,11 @@ ERROR_PAGE = """<!doctype html>
 
 WELCOME_PAGE = f"""<!doctype html>
 <html><head><title>Acme Demo</title></head>
-<body><h1>Welcome</h1><p id="who">{USERNAME}</p></body></html>
+<body>
+  <h1>Welcome</h1>
+  <p id="who">{USERNAME}</p>
+  <a id="login-link" href="/login">Sign in</a>
+</body></html>
 """
 
 
@@ -147,13 +152,29 @@ async def engine():
 
 
 class StubClient:
-    """Records progress reports; the handler never calls complete/fail."""
+    """Records progress reports + snapshot uploads; never calls complete/fail."""
 
     def __init__(self) -> None:
         self.progress_batches: list[list[dict]] = []
+        self.uploads: list[dict] = []
+        self._next_id = 0
 
     async def progress(self, task_id, steps, *, message=None) -> None:
         self.progress_batches.append(steps)
+
+    async def upload_artifact(
+        self, task_id, *, type_, filename, content, content_type="application/octet-stream"
+    ) -> dict:
+        self._next_id += 1
+        record = {
+            "id": f"stub-artifact-{self._next_id}",
+            "type": type_,
+            "filename": filename,
+            "content": content,
+            "content_type": content_type,
+        }
+        self.uploads.append(record)
+        return {"id": record["id"], "type": type_, "size_bytes": len(content)}
 
 
 def _task(kind: str, payload: dict) -> LeasedTask:
@@ -281,12 +302,49 @@ async def test_scenario_without_steps_fails_as_non_retryable(engine) -> None:
         await execute_task(task, engine, StubClient())
 
 
-# ----------------------------------------------------------- unsupported kinds
+# --------------------------------------------------------------------- explore
 
 
-async def test_explore_kind_is_explicitly_unsupported(engine) -> None:
+async def test_explore_crawls_target_and_uploads_snapshots(engine, target_url) -> None:
+    task = _task(
+        "explore",
+        {"start_url": f"{target_url}/", "max_pages": 5, "depth": 2},
+    )
+    client = StubClient()
+    execution = await execute_task(task, engine, client)
+
+    summary = execution.summary
+    assert summary["success"] is True
+    visited = {page["url"].rstrip("/") for page in summary["pages"]}
+    # the crawl follows the welcome -> login link
+    assert target_url.rstrip("/") in visited
+    assert f"{target_url}/login" in visited
+    # one snapshot artifact uploaded per visited page, all JSON
+    snapshots = [upload for upload in client.uploads if upload["type"] == "snapshot"]
+    assert len(snapshots) == len(summary["pages"])
+    assert all(s["content_type"] == "application/json" for s in snapshots)
+    # SECURITY: no input values leak into any snapshot
+    for snapshot in snapshots:
+        assert b"DemoPass" not in snapshot["content"]
+        assert b'"value"' not in snapshot["content"]
+    # a trace artifact is always produced
+    assert any(blob.type == "trace" for blob in execution.artifacts)
+    # progress was streamed per visited page
+    assert len(client.progress_batches) == len(summary["pages"])
+
+
+async def test_explore_respects_max_pages(engine, target_url) -> None:
+    task = _task(
+        "explore",
+        {"start_url": f"{target_url}/", "max_pages": 1, "depth": 3},
+    )
+    execution = await execute_task(task, engine, StubClient())
+    assert len(execution.summary["pages"]) <= 1
+
+
+async def test_explore_requires_start_url(engine) -> None:
     from app.runner.tasks import TaskFailed
 
     task = _task("explore", {"depth": 2})
-    with pytest.raises(TaskFailed, match="not executed by this runner"):
+    with pytest.raises(TaskFailed, match="no start_url"):
         await execute_task(task, engine, StubClient())

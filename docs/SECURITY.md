@@ -85,15 +85,30 @@ URL) passes a validator before any request is made:
 - Trace files include headers with cookies; they are treated with the same
   secret handling as `storageState` and never uploaded anywhere by default.
 
-## 5. AI provider handling
+## 5. AI provider handling ✅ (implemented in M5)
 
 - `ATP_AI_API_KEY` is a `SecretStr`; masked in `public_summary()`, redacted
-  in logs, never sent to the frontend.
+  in logs, never sent to the frontend. `AIClient.from_settings` refuses to
+  build without a key/model (503 `ai_not_configured`), so no partial
+  configuration can leak.
 - Only the data needed for the task is sent to the model (DOM summaries,
-  feature lists) - never stored credentials. Login pages' captured values are
-  redacted before snapshot storage (input `type=password` values are never
-  persisted).
-- Requests go over HTTPS to the configured OpenRouter-compatible endpoint.
+  feature lists) - never stored credentials. The DOM snapshot extractor
+  (`app/runner/snapshot.py`) captures **structural facts only** (headings,
+  nav links, buttons, form field *definitions*, select options); input
+  values are never captured, and `normalize_snapshot` strips a stray top-level
+  `value` key defensively so a changed extractor can never persist a secret.
+  Verified by `test_snapshot.py` and the gated browser E2E
+  (`test_explore_crawls_target_and_uploads_snapshots` asserts no password
+  bytes appear in any uploaded snapshot).
+- Scenario prompts instruct the model to use the literal placeholder
+  `<CREDENTIAL>` for sensitive fields; generated steps are schema-validated
+  before persistence and never carry stored secrets.
+- Requests go over HTTPS to the configured OpenRouter-compatible endpoint;
+  the API key travels only in the `Authorization` header.
+- Budget caps (`max_tokens`, `max_pages`, `depth`) are validated and bounded
+  server-side at `POST …/explorations`; the synthesis loop stops AI calls
+  once the token budget is exhausted and records skipped pages in
+  `stats.errors`.
 
 ## 6. Version control hygiene
 
@@ -110,5 +125,5 @@ URL) passes a validator before any request is made:
 | M2 | vault, URL policy, redaction | ✅ ciphertext verified in PG (Fernet `gAAAA…`, plaintext absent); redaction filter active in logs; URL/scope validator unit-tested; platform token implemented early (constant-time compare); write-only secret APIs |
 | M3 | frontend secret handling | no secret in localStorage beyond session token; CORS locked to configured origins |
 | M4 | runner | ✅ implemented: runner token has **no open mode** (503 `runner_not_configured` when `ATP_RUNNER_TOKEN` unset); vault credentials are decrypted into the lease response only - never persisted in `runner_tasks.payload`, never logged; artifact uploads are type-whitelisted, size-capped (64 MiB), name-sanitized and path-traversal-guarded, stored under the gitignored artifact root; `storageState` is accepted per task and kept in memory only. Per-run artifact pruning lands with the M6 run lifecycle. |
-| M5 | AI integration | prompt redaction; budget caps; no credentials in prompts |
+| M5 | AI integration | ✅ implemented: AI key is `SecretStr`, masked/never sent to the frontend, and the client refuses to build without it (503 `ai_not_configured`); DOM snapshots capture structure only - input values never captured, stray `value` keys stripped (unit + browser-E2E tested); scenario prompts use the `<CREDENTIAL>` placeholder and generated steps are schema-validated before persistence (no stored secrets in prompts); token/page/depth budgets validated + bounded server-side, synthesis stops on budget exhaustion. |
 | M6 | reporting | artifact authz; report export contains no secrets |

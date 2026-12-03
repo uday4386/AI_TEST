@@ -171,9 +171,9 @@ The nine initial modules map onto packages and milestones as follows
 | 1 | Application Connection | Register target apps (name, base URL), verify reachability, scope rules (allowed hosts/path patterns). | `app/services/applications.py` | M2 |
 | 2 | Authentication Manager | Credential vault (encrypted at rest), login strategies (form/basic/token), Playwright `storageState` capture & reuse, re-auth on expiry. | `app/services/vault.py`, `app/runner/auth.py` | M2 (vault) / M4 (login exec) |
 | 3 | Browser Automation Engine | Playwright lifecycle: browser/context pool, navigation & interaction primitives, DOM snapshot extraction, screenshot/trace capture. | `app/runner/browser.py` | M4 |
-| 4 | AI Application Explorer | Guardrailed autonomous exploration: crawl within scope, AI analyses snapshots to identify pages/forms/features, builds the app map. | `app/services/explorer.py` | M5 |
-| 5 | Test Scenario Generator | AI produces structured, schema-validated scenarios (category, priority, steps, rationale); dedupe; self-heal invalid generations. | `app/services/generator.py` | M5 |
-| 6 | Scenario Selection Manager | Persist scenarios; user approves/rejects/selects; versioning of steps. | `app/services` + API | M5 (UI M3/M5) |
+| 4 | AI Application Explorer | Guardrailed autonomous exploration: crawl within scope, AI analyses snapshots to identify pages/forms/features, builds the app map. | `app/services/explorer.py`, `app/runner/snapshot.py` | ✅ M5 |
+| 5 | Test Scenario Generator | AI produces structured, schema-validated scenarios (category, priority, steps, rationale); dedupe; self-heal invalid generations. | `app/services/generator.py` | ✅ M5 |
+| 6 | Scenario Selection Manager | Persist scenarios; user approves/rejects/selects; versioning of steps. | `app/services/scenario_service.py` + API | ✅ M5 (UI M5) |
 | 7 | Test Execution Engine | Run orchestration: queue tasks, lease to runners, execute scenario steps, assertions, retries, cancellation, live events. | `app/services/execution.py`, `app/runner/executor.py` | M4 (engine) / M6 (orchestration) |
 | 8 | Results and Reporting | Per-run and per-step results, artifact storage/serving (screenshots, traces, logs), summary stats, HTML/JSON export. | `app/services/reporting.py` | M6 |
 | 9 | Test History | Durable run history, filtering, trend stats, re-run of previous selections. | API over run/result tables | M6 |
@@ -298,22 +298,33 @@ Full detail in [SECURITY.md](SECURITY.md). Key decisions:
   application's registered `base_url` + allowed hosts/patterns; metadata-IP
   blocking in the URL validator.
 
-## 10. AI integration design
+## 10. AI integration design ✅ (implemented in M5)
 
-- Single client module (`app/services/ai/client.py`, M5) wrapping any
+- Single client module (`app/services/ai/client.py`) wrapping any
   OpenRouter-compatible `/chat/completions` endpoint: configurable
   `base_url`, `api_key` (`SecretStr`), `model`, timeout, bounded retries with
   exponential backoff, token-usage accounting per call (persisted in
-  exploration/run stats).
-- All outputs required as **strict JSON** validated against Pydantic schemas;
-  invalid generations are retried with the validation error fed back to the
-  model (bounded self-healing loop), then quarantined as `draft` with an
-  error note - never executed.
+  exploration stats). JSON mode falls back once when a provider rejects
+  `response_format`; backoff sleeps are interruptible so a cancel signal can
+  stop a long run. `AIClient.from_settings` raises `AIConfigError` when the
+  key/model is unset → endpoints answer 503 `ai_not_configured`.
+- All outputs required as **strict JSON** validated against Pydantic schemas
+  (`app/services/ai/schemas.py`); scenario steps reuse the shared step schema
+  (`app/schemas/steps.py`) - the same declarative action language the runner
+  executes. Invalid generations are retried with the validation error fed
+  back to the model (bounded self-healing loop via the repair prompt), then
+  quarantined with an error note - never executed.
 - Prompts are versioned modules under `app/services/ai/prompts/` (explorer
-  system prompt, feature-extraction prompt, scenario-generation prompt with
-  few-shot examples), so prompt changes are reviewable and testable.
+  system prompt, scenario-generation prompt with few-shot examples, repair
+  prompt), so prompt changes are reviewable and testable. The current
+  version map (`PROMPT_VERSIONS`) is persisted with exploration stats.
 - Cost guardrails: per-exploration token budget and page budget from
-  exploration config; the explorer stops and reports when exhausted.
+  exploration config; the explorer stops and reports when exhausted
+  (`stats.errors` records skipped pages).
+- Homes: `app/services/explorer.py` (exploration pipeline + synthesis + SSE),
+  `app/services/generator.py` (scenario generation), `app/services/ai/
+  cancellation.py` (in-process cancel registry), `app/runner/snapshot.py`
+  (privacy-safe DOM summaries), `app/runner/tasks.py::run_explore` (crawler).
 
 ## 11. Frontend architecture (planned, Milestone 3)
 

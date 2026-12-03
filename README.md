@@ -10,13 +10,16 @@ Because the browser engine runs locally, it can test `localhost` dev
 servers, private-network/intranet applications, and any other authorised
 development website.
 
-> **Status:** Milestone 3 (frontend foundation) complete — React 19 + Vite +
-> TypeScript control UI: dashboard with live readiness, application
-> registration with connectivity probes, credential vault (write-only
-> secrets), auth profiles, error/request-id surfacing. Backend: PostgreSQL
-> schema + Alembic migrations, encrypted vault (Fernet at rest), error
-> envelope, readiness probe. **142 tests green** (110 backend on SQLite and
-> PostgreSQL 16 + 32 frontend). See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status:** Milestone 5 (AI explorer & scenario generation) complete —
+> React 19 + Vite + TypeScript control UI with application workspace
+> (credentials, auth profiles, **explorations**, **scenarios**), an
+> exploration detail page (stats + app map) and a scenario review/editor.
+> Backend: PostgreSQL schema + Alembic migrations, encrypted vault (Fernet at
+> rest), OpenRouter-compatible AI client with versioned prompts + strict-JSON
+> validation + bounded self-healing, scoped DOM-snapshot crawling, and a
+> Playwright runner (lease/progress/artifacts protocol). **281 tests green**
+> (240 backend on SQLite and PostgreSQL 16 + 41 frontend). See
+> [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Architecture at a glance
 
@@ -40,8 +43,9 @@ Full design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · API catalogue:
 
 | Path | Contents |
 |---|---|
-| [`backend/`](backend/) | FastAPI control plane (app factory, config, logging, API v1, pytest suite). Runner package lands here in M4. |
-| [`frontend/`](frontend/) | React + Vite + TypeScript control UI (dashboard, applications, credentials, auth profiles). |
+| [`backend/`](backend/) | FastAPI control plane (app factory, config, logging, API v1, pytest suite) **and** the `app.runner` package (Playwright worker: lease → crawl/test → progress/artifacts). |
+| [`frontend/`](frontend/) | React + Vite + TypeScript control UI (dashboard, applications, credentials, auth profiles, explorations, scenarios). |
+| [`tests/e2e/`](tests/e2e/) | Demo target app (`tests/e2e/target/app.py`) used by the browser E2E tests and manual exploration runs. |
 | [`docs/`](docs/) | Architecture, roadmap, API reference, security design, development guide. |
 
 ## Quick start (backend)
@@ -83,9 +87,15 @@ typecheck + bundle). See [frontend/README.md](frontend/README.md).
 Run the checks:
 
 ```powershell
-pytest        # backend test suite (193 tests; SQLite by default)
+pytest        # backend test suite (240 tests; SQLite by default)
 ruff check .  # lint
 ```
+
+To explore and generate scenarios end to end, configure an
+OpenRouter-compatible provider (`ATP_AI_BASE_URL` / `ATP_AI_API_KEY` /
+`ATP_AI_MODEL` in `backend/.env`), run the API, the UI, and a test runner
+(`python -m app.runner` from `backend/`), then start an exploration from an
+application's **Explorations** tab. Details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 The backend also boots with **zero configuration** (no DB → DB endpoints
 answer `503 database_not_configured`), and the test suite runs on SQLite
@@ -99,9 +109,9 @@ instructions (including troubleshooting):
 |---|---|---|
 | M1 | Foundation: structure, config, logging, health, docs | ✅ |
 | M2 | PostgreSQL, migrations, application registry, credential vault | ✅ |
-| M3 | React + Vite frontend foundation | next |
-| M4 | Playwright runner, authentication manager, browser engine | planned |
-| M5 | AI explorer, scenario generation, selection manager | planned |
+| M3 | React + Vite frontend foundation | ✅ |
+| M4 | Playwright runner, authentication manager, browser engine | ✅ |
+| M5 | AI explorer, scenario generation, selection manager | ✅ |
 | M6 | Execution engine, results/reporting, test history | planned |
 | M7 | Hardening & one-command packaging | planned |
 

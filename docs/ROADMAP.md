@@ -11,7 +11,7 @@ deliverables. Module numbers refer to the nine initial modules in
 | M2 | Data layer & application registry | ✅ complete |
 | M3 | Frontend foundation | ✅ complete |
 | M4 | Browser automation & runner | ✅ complete |
-| M5 | AI explorer & scenario generation | planned |
+| M5 | AI explorer & scenario generation | ✅ complete |
 | M6 | Execution, reporting & history | planned |
 | M7 | Hardening & packaging | planned |
 
@@ -141,28 +141,58 @@ deferred to M5 where the explorer consumes it; everything else in the M4
 scope shipped, including the gated real-browser E2E suite
 (`ATP_E2E_BROWSER=1`).
 
-## Milestone 5 — AI explorer & scenario generation
+## Milestone 5 — AI explorer & scenario generation ✅
 
 **Modules:** AI Application Explorer (4), Test Scenario Generator (5),
 Scenario Selection Manager (6).
 
-**Scope**
+**Scope (as built)**
 
-- OpenRouter-compatible AI client (retries, timeouts, JSON mode, usage
-  accounting) + versioned prompt library.
-- Exploration pipeline: scoped crawl, snapshot → AI feature extraction →
-  app map (`pages`, `features`) persisted; budgets and guardrails enforced;
-  SSE progress stream for the UI.
-- Scenario generation from app map: strict JSON schema validation, bounded
-  self-healing retry, dedupe, `draft` scenarios persisted.
-- Selection manager API: approve / reject / select / archive; regenerate.
-- Frontend: explorer page (live progress + app map), scenarios page
-  (review, filters, approve/select, regenerate).
+- OpenRouter-compatible AI client (`app/services/ai/client.py`): configurable
+  base URL / `SecretStr` key / model / timeout, bounded retries with
+  exponential backoff, JSON mode with one fallback when the provider rejects
+  `response_format`, per-call token-usage accounting, interruptible backoff
+  for cancellation. Versioned prompt library under `app/services/ai/prompts/`
+  (explorer, scenario-generation few-shot, self-healing repair) with the
+  model + prompt-version pair persisted on exploration stats.
+- DOM snapshot extractor (`app/runner/snapshot.py`, deferred from M4):
+  compact structural page summaries (headings, nav links, buttons, form field
+  *definitions*, select options). Input values are never captured and a stray
+  `value` key is stripped defensively (SECURITY §5). Drives the `explore`
+  task handler (`run_explore`): BFS within app scope + optional path filters,
+  one `snapshot` artifact uploaded per page, page/token budgets enforced.
+- Exploration pipeline: `POST …/explorations` validates config (URL policy +
+  scope + bounded budgets) and queues an `explore` task; on completion the
+  backend synthesizes the app map (AI feature extraction per snapshot, strict
+  Pydantic validation, bounded self-healing) into `pages` + `features`;
+  SSE progress stream (`GET …/explorations/{id}/events`); cancel stops both
+  the queued task and an in-flight synthesis.
+- Scenario generation from app map: `generate_scenarios` platform task
+  (runner-executed, never platform-guarded-leased); strict-JSON batch
+  validated against the shared step schema, bounded self-healing, dedupe
+  (intra-batch + against existing), survivors persisted as `draft`,
+  invalid specs quarantined with their errors (never executed).
+- Selection manager API: approve / reject / archive (soft delete) / bulk
+  select (deselects the rest) / PATCH edit (steps re-validated); lifecycle
+  transitions enforced (`draft ↔ approved/rejected → archived`).
+- Frontend: Explorations + Scenarios tabs on the application page, an
+  exploration detail page (stats + app map + generate button) and a scenario
+  detail page (step review, JSON editing, lifecycle actions).
 
-**Exit criteria:** exploring the demo app produces a correct app map;
-generated scenarios validate and are reviewable/selectable in the UI; token
-budgets stop runaway runs; AI client failure modes handled (timeout, 4xx,
-malformed JSON).
+**Exit criteria — met**
+
+- Exploring the demo app produces a correct app map: proven by
+  `test_synthesize_builds_app_map` (mock provider) and the live runner crawl
+  (snapshot artifacts uploaded, completion reported). The AI synthesis step
+  requires a reachable provider; in the sandbox it degrades gracefully to
+  `failed` + `ai_not_configured` (egress to OpenRouter is firewalled - the
+  live AI run happens on the user's machine).
+- Generated scenarios validate and are reviewable/selectable in the UI:
+  `test_generate_end_to_end_with_mock_provider` + the Scenarios tab tests.
+- Token budgets stop runaway runs: `test_synthesize_token_budget_stops_ai_calls`.
+- AI client failure modes handled (timeout, 4xx, malformed JSON):
+  `test_ai_client.py` (17 tests) covers each, plus self-healing and
+  quarantine paths.
 
 ## Milestone 6 — Execution, reporting & history
 

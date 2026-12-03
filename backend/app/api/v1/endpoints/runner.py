@@ -15,6 +15,8 @@ holds decrypted material in memory for the duration of one task
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import uuid
 from typing import Annotated
 
@@ -39,8 +41,54 @@ from app.schemas.runner import (
     ProgressRequest,
     ProgressResponse,
 )
-from app.services import runner_queue
+from app.services import explorer, runner_queue
+from app.services.ai import cancellation
 from app.services.artifact_store import store_upload
+
+logger = logging.getLogger(__name__)
+
+#: Strong references to fire-and-forget background tasks (prevents GC of
+#: pending tasks). Entries are dropped via a done-callback when they finish.
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
+
+
+def _schedule_exploration_synthesis(
+    request: Request, task: RunnerTask, settings: Settings
+) -> None:
+    """Background AI synthesis after an explore task completes.
+
+    Registers the exploration's cancel signal, then hands the completed
+    task summary to :func:`app.services.explorer.synthesize_exploration`
+    as an asyncio background task (never blocks the runner response).
+    """
+    exploration_id_raw = task.payload.get("exploration_id")
+    if not exploration_id_raw:
+        return
+    exploration_id = uuid.UUID(str(exploration_id_raw))
+    signal = cancellation.register(exploration_id)
+    factory = request.app.state.session_factory
+    if factory is None:  # defensive: complete_task already needed the db
+        return
+    root = settings.artifact_dir
+
+    async def _run() -> None:
+        try:
+            await explorer.synthesize_exploration(
+                session_factory=factory,
+                artifact_root=root,
+                settings=settings,
+                task_id=task.id,
+                summary=task.summary or {},
+                cancel_signal=signal,
+            )
+        except Exception:  # noqa: BLE001 - synthesis must never kill the API
+            logger.exception("exploration synthesis failed (exploration %s)", exploration_id)
+        finally:
+            cancellation.forget(exploration_id)
+
+    bg_task = asyncio.create_task(_run())
+    _BACKGROUND_TASKS.add(bg_task)
+    bg_task.add_done_callback(_BACKGROUND_TASKS.discard)
 
 router = APIRouter(
     prefix="/runner",
@@ -134,6 +182,9 @@ async def lease_task(
         response.status_code = status.HTTP_204_NO_CONTENT
         return response
     payload = dict(task.payload)
+    exploration_id = task.payload.get("exploration_id")
+    if task.kind == "explore" and exploration_id:
+        cancellation.register(uuid.UUID(str(exploration_id)))
     try:
         credential = await _resolve_credential(session, task, settings)
     except AppError as exc:
@@ -150,6 +201,8 @@ async def lease_task(
         raise
     if credential is not None:
         payload["credential"] = credential
+    if task.kind == "explore":
+        await explorer.mark_running_for_task(session, task)
     return LeaseResponse(
         id=task.id,
         kind=task.kind,
@@ -197,7 +250,9 @@ async def task_progress(
 async def task_complete(
     task_id: uuid.UUID,
     body: CompleteRequest,
+    request: Request,
     session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_runner_settings),
 ) -> CompleteResponse:
     try:
         task = await runner_queue.complete_task(
@@ -205,6 +260,8 @@ async def task_complete(
         )
     except runner_queue.TaskNotOwned as exc:
         raise AppError(409, "task_not_owned", str(exc)) from exc
+    if task.kind == "explore":
+        _schedule_exploration_synthesis(request, task, settings)
     return CompleteResponse(task_id=task.id, status=task.status)
 
 
@@ -231,6 +288,8 @@ async def task_fail(
         )
     except runner_queue.TaskNotOwned as exc:
         raise AppError(409, "task_not_owned", str(exc)) from exc
+    if task.kind == "explore" and task.status == "failed":
+        await explorer.mark_failed_for_task(session, task, body.error)
     return FailResponse(task_id=task.id, status=task.status, attempts=task.attempts)
 
 

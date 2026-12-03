@@ -14,7 +14,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-TaskKind = Literal["explore", "execute_run", "verify_login", "verify_connectivity", "scenario"]
+TaskKind = Literal[
+    "explore", "execute_run", "verify_login", "verify_connectivity", "scenario"
+]
 TaskStatus = Literal["pending", "leased", "running", "completed", "failed", "cancelled"]
 StepStatus = Literal["passed", "failed", "error", "skipped"]
 

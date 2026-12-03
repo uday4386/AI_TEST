@@ -15,6 +15,7 @@ Two fixture families:
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 from collections.abc import AsyncIterator, Iterator
@@ -98,6 +99,57 @@ def _database_url(tmp_path: Path) -> str:
     if configured:
         return configured
     return f"sqlite+aiosqlite:///{(tmp_path / 'atp_test.db').as_posix()}"
+
+
+@pytest.fixture
+def fake_ai_server():
+    """A mock OpenRouter-compatible ``/chat/completions`` server.
+
+    Yields a factory ``install(handler)``; the handler receives the parsed
+    request body and returns ``(status, dict_body)`` or a callable that
+    inspects each call. Tests point ``ai_base_url`` at it, so the whole AI
+    path (client, prompts, self-healing, persistence) is exercised without
+    a live provider (docs/ARCHITECTURE.md §10).
+    """
+    servers: list[HTTPServer] = []
+
+    def _install(handler) -> dict[str, Any]:
+        state: dict[str, Any] = {"calls": []}
+
+        class _Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802 - http.server API naming
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length) or b"{}")
+                state["calls"].append(body)
+                result = handler(body, len(state["calls"]))
+                if callable(result):
+                    result = result(body, len(state["calls"]))
+                status, payload = result
+                data = json.dumps(payload).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args: object) -> None:
+                return  # silence request logging during tests
+
+        server = HTTPServer(("127.0.0.1", 0), _Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        servers.append(server)
+        state["calls"] = []
+        state["url"] = f"http://127.0.0.1:{server.server_address[1]}/api/v1"
+        state["server"] = server
+        return state
+
+    try:
+        yield _install
+    finally:
+        for server in servers:
+            server.shutdown()
+            server.server_close()
 
 
 @pytest_asyncio.fixture

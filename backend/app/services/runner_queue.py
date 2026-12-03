@@ -40,8 +40,19 @@ logger = logging.getLogger(__name__)
 
 #: Task kinds the queue accepts (module 3/7 + M5/M6 producers).
 TASK_KINDS = frozenset(
-    {"explore", "execute_run", "verify_login", "verify_connectivity", "scenario"}
+    {
+        "explore",
+        "execute_run",
+        "verify_login",
+        "verify_connectivity",
+        "scenario",
+    }
 )
+
+#: Kinds the platform queues *for itself* (no runner needed): the backend
+#: executes them as background tasks. They are rejected by ``lease_next_task``
+#: (runners never see them) but accepted by :func:`enqueue_task`.
+PLATFORM_TASK_KINDS = frozenset({"generate_scenarios"})
 
 
 class TaskNotOwned(Exception):
@@ -95,8 +106,8 @@ async def enqueue_task(
     payload: dict[str, Any] | None = None,
     run_id: uuid.UUID | None = None,
 ) -> RunnerTask:
-    """Create a ``pending`` task for a runner to claim."""
-    if kind not in TASK_KINDS:
+    """Create a ``pending`` task (runner-leased, or platform-executed)."""
+    if kind not in TASK_KINDS and kind not in PLATFORM_TASK_KINDS:
         raise AppError(422, "invalid_task_kind", f"unknown task kind {kind!r}")
     task = RunnerTask(
         kind=kind,
@@ -127,7 +138,10 @@ async def lease_next_task(
 
     stmt = (
         select(RunnerTask)
-        .where(RunnerTask.status == "pending")
+        .where(
+            RunnerTask.status == "pending",
+            RunnerTask.kind.notin_(PLATFORM_TASK_KINDS),
+        )
         .order_by(RunnerTask.created_at, RunnerTask.id)
         .limit(1)
         .with_for_update(skip_locked=True)

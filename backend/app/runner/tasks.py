@@ -50,6 +50,34 @@ class TaskFailed(Exception):
         self.retryable = retryable
 
 
+def _login_context_kwargs(
+    method: str, config: dict[str, Any], credential: dict[str, str] | None
+) -> dict[str, Any]:
+    """Playwright context kwargs that authenticate a session.
+
+    Shared by ``verify_login`` and ``explore``: authenticated exploration
+    logs in once, then crawls inside the same context.
+    """
+    context_kwargs: dict[str, Any] = {}
+    if not credential:
+        return context_kwargs
+    if method == "basic":
+        context_kwargs["http_credentials"] = {
+            "username": credential["username"],
+            "password": credential["secret"],
+        }
+    elif method == "token":
+        header = config.get("header_name") or "Authorization"
+        scheme = config.get("header_scheme") or "Bearer"
+        value = (
+            f"{scheme} {credential['secret']}" if scheme else credential["secret"]
+        )
+        context_kwargs["extra_http_headers"] = {header: value}
+    elif storage_state := config.get("storage_state"):
+        context_kwargs["storage_state"] = storage_state
+    return context_kwargs
+
+
 @dataclass
 class ArtifactBlob:
     type: str
@@ -115,21 +143,7 @@ async def run_verify_login(
             retryable=False,
         )
 
-    context_kwargs: dict[str, Any] = {}
-    if method == "basic":
-        context_kwargs["http_credentials"] = {
-            "username": credential["username"],
-            "password": credential["secret"],
-        }
-    elif method == "token":
-        header = config.get("header_name") or "Authorization"
-        scheme = config.get("header_scheme") or "Bearer"
-        value = (
-            f"{scheme} {credential['secret']}" if scheme else credential["secret"]
-        )
-        context_kwargs["extra_http_headers"] = {header: value}
-    elif storage_state := config.get("storage_state"):
-        context_kwargs["storage_state"] = storage_state
+    context_kwargs = _login_context_kwargs(method, config, credential)
 
     async with engine.task_context(**context_kwargs) as ctx:
         page = ctx["page"]
@@ -217,6 +231,183 @@ async def _form_login(
             return True
     # Default heuristic: a successful login navigates away from the login URL.
     return page.url.rstrip("/") != login_url.rstrip("/")
+
+
+# -------------------------------------------------------------------- scenario
+
+
+async def run_explore(
+    task: LeasedTask, engine: BrowserEngine, client: RunnerClient
+) -> TaskExecution:
+    """AI exploration crawler: BFS within scope, snapshot every page.
+
+    Uploads one ``snapshot`` artifact per visited page (DOM summary, no
+    input values - see :mod:`app.runner.snapshot`) and completes with the
+    page list + per-page snapshot artifact ids. The backend's AI synthesis
+    runs afterwards and turns the snapshots into the app map.
+    """
+    import json
+    from urllib.parse import urlsplit
+
+    from app.runner.snapshot import capture_snapshot
+
+    payload = task.payload
+    start_url = payload.get("start_url")
+    if not start_url:
+        raise TaskFailed("explore payload has no start_url", retryable=False)
+    max_pages = int(payload.get("max_pages") or 25)
+    max_depth = int(payload.get("depth") or 3)
+    path_filters = [str(entry) for entry in (payload.get("path_filters") or [])]
+
+    def _matches_filters(path: str) -> bool:
+        return any(
+            path == entry or path.startswith(entry.rstrip("/") + "/")
+            for entry in path_filters
+        )
+
+    start_parts = urlsplit(start_url)
+    start_filtered = bool(path_filters) and not _matches_filters(
+        start_parts.path or "/"
+    )
+
+    def in_scope(url: str) -> bool:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https"):
+            return False
+        if parts.netloc != start_parts.netloc:
+            return False
+        if path_filters and not any(
+            parts.path == entry or parts.path.startswith(entry.rstrip("/") + "/")
+            for entry in path_filters
+        ):
+            return False
+        return True
+
+    method = payload.get("login_method") or "form"
+    credential = payload.get("credential")
+    context_kwargs = _login_context_kwargs(
+        method, payload.get("login_config") or {}, credential
+    )
+
+    artifacts: list[ArtifactBlob] = []
+    pages: list[dict[str, Any]] = []
+    queue: list[tuple[str, int, str | None]] = []
+    seen: set[str] = set()
+    if start_filtered:
+        # The start page is excluded by the filters: seed the crawl from
+        # the filters themselves (e.g. ["/admin"] -> /admin first).
+        for entry in path_filters:
+            seed = f"{start_parts.scheme}://{start_parts.netloc}{entry}"
+            if seed.rstrip("/") not in seen:
+                seen.add(seed.rstrip("/"))
+                queue.append((seed, 0, None))
+    else:
+        queue.append((start_url, 0, None))
+        seen.add(start_url.rstrip("/"))
+    login_ok = True
+    started = time.monotonic()
+
+    async with engine.task_context(**context_kwargs) as ctx:
+        page = ctx["page"]
+        if payload.get("login_url") and method == "form" and credential:
+            # Authenticated exploration: log in once, crawl inside the
+            # same context so the session cookie rides along.
+            await page.goto(payload["login_url"], wait_until="load", timeout=30_000)
+            login_ok = await _form_login(
+                page, payload.get("login_config") or {}, credential, payload["login_url"]
+            )
+            if not login_ok:
+                logger.warning(
+                    "explore task %s: login failed; crawling unauthenticated", task.id
+                )
+        while queue and len(pages) < max_pages:
+            url, depth, from_url = queue.pop(0)
+            if depth > 0 and not in_scope(url):
+                continue
+            try:
+                response = await page.goto(url, wait_until="load", timeout=30_000)
+            except Exception as exc:  # noqa: BLE001 - one bad page must not kill the crawl
+                logger.warning("explore: cannot load %s: %s", url, exc)
+                pages.append({"url": url, "error": f"{type(exc).__name__}: {exc}"})
+                continue
+            status = getattr(response, "status", None)
+            if status is not None and status >= 400:
+                pages.append(
+                    {
+                        "url": page.url,
+                        "title": None,
+                        "from_url": from_url,
+                        "error": f"HTTP {status}",
+                    }
+                )
+                continue
+            try:
+                snapshot = await capture_snapshot(page)
+            except ValueError as exc:  # oversized snapshot: record + skip
+                pages.append({"url": page.url, "error": str(exc)})
+                continue
+            snapshot_id: str | None = None
+            content = json.dumps(snapshot, ensure_ascii=False).encode()
+            try:
+                uploaded = await client.upload_artifact(
+                    task.id,
+                    type_="snapshot",
+                    filename=f"snapshot-{len(pages)}.json",
+                    content=content,
+                    content_type="application/json",
+                )
+                snapshot_id = str(uploaded.get("id"))
+            except Exception as exc:  # noqa: BLE001 - snapshot upload is best-effort
+                logger.warning("explore: snapshot upload failed for %s: %s", url, exc)
+            pages.append(
+                {
+                    "url": page.url,
+                    "title": snapshot.get("title"),
+                    "from_url": from_url,
+                    "depth": depth,
+                    "snapshot_artifact_id": snapshot_id,
+                }
+            )
+            if depth < max_depth and len(pages) < max_pages:
+                for link in snapshot.get("links") or []:
+                    href = link.get("href")
+                    if not href:
+                        continue
+                    key = href.split("#")[0].rstrip("/")
+                    if key in seen or not in_scope(key):
+                        continue
+                    seen.add(key)
+                    queue.append((key, depth + 1, page.url))
+            try:
+                await client.progress(
+                    task.id,
+                    [
+                        {
+                            "step_index": len(pages),
+                            "action": "explore",
+                            "status": "passed",
+                            "log": f"visited {page.url} ({len(pages)}/{max_pages})",
+                        }
+                    ],
+                )
+            except Exception:  # noqa: BLE001 - progress is best-effort
+                logger.debug("explore: progress report failed", exc_info=True)
+
+    trace = await _trace_artifact(ctx["trace_path"], task.id)
+    if trace:
+        artifacts.append(trace)
+    summary: dict[str, Any] = {
+        "success": True,
+        "start_url": start_url,
+        "pages": pages,
+        "visited": len(pages),
+        "login": login_ok,
+        "duration_ms": int((time.monotonic() - started) * 1000),
+    }
+    logger.info(
+        "explore task %s finished (%d pages, login=%s)", task.id, len(pages), login_ok
+    )
+    return TaskExecution(summary=summary, artifacts=artifacts)
 
 
 # -------------------------------------------------------------------- scenario
@@ -358,10 +549,11 @@ HANDLERS = {
     "verify_login": run_verify_login,
     "scenario": run_scenario,
     "verify_connectivity": run_verify_connectivity,
+    "explore": run_explore,
 }
 
-#: Kinds the M4 runner deliberately does not execute yet (M5/M6 producers).
-NOT_IMPLEMENTED = {"explore", "execute_run"}
+#: Kinds the runner deliberately does not execute yet (M6 producers).
+NOT_IMPLEMENTED = {"execute_run"}
 
 
 async def execute_task(

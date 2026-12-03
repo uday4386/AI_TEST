@@ -15,4 +15,13 @@ export const queryKeys = {
     ['applications', 'detail', applicationId, 'credentials'] as const,
   authProfiles: (applicationId: string) =>
     ['applications', 'detail', applicationId, 'auth-profiles'] as const,
+  explorations: (applicationId: string) =>
+    ['applications', 'detail', applicationId, 'explorations'] as const,
+  exploration: (explorationId: string) =>
+    ['explorations', 'detail', explorationId] as const,
+  appMap: (explorationId: string) =>
+    ['explorations', 'app-map', explorationId] as const,
+  scenarios: (applicationId: string) =>
+    ['applications', 'detail', applicationId, 'scenarios'] as const,
+  generationTask: (taskId: string) => ['generation-tasks', taskId] as const,
 }

@@ -5,6 +5,7 @@
 
 import { apiFetch } from './client'
 import type {
+  AppMap,
   Application,
   ApplicationScope,
   AuthMethod,
@@ -12,9 +13,13 @@ import type {
   AuthType,
   ConnectivityResult,
   Credential,
+  Exploration,
+  GenerationTask,
   HealthResponse,
   Page,
   ReadinessResponse,
+  Scenario,
+  ScenarioStatus,
   TaskEnqueued,
 } from './types'
 
@@ -172,6 +177,143 @@ export const authProfilesApi = {
   test: (applicationId: string, profileId: string): Promise<TaskEnqueued> =>
     apiFetch<TaskEnqueued>(
       `/applications/${applicationId}/auth-profiles/${profileId}/test`,
+      { method: 'POST' },
+    ),
+}
+
+// --- exploration (M5) ---
+
+export interface ExplorationCreatePayload {
+  start_url?: string
+  max_pages?: number
+  depth?: number
+  max_tokens?: number
+  path_filters?: string[]
+  auth_profile_id?: string | null
+}
+
+// Type alias (not interface): object *types* need implicit index signatures
+// to stay assignable to `QueryParams`.
+export type ExplorationListParams = {
+  status?: string
+  limit?: number
+  offset?: number
+}
+
+export interface ExplorationCreated {
+  exploration: Exploration
+  task_id: string
+  message: string
+}
+
+export const explorationsApi = {
+  list: (
+    applicationId: string,
+    params: ExplorationListParams = {},
+  ): Promise<Page<Exploration>> =>
+    apiFetch<Page<Exploration>>(
+      `/applications/${applicationId}/explorations`,
+      { params },
+    ),
+  /** Queue an AI exploration: a runner crawls, the backend synthesizes. */
+  create: (
+    applicationId: string,
+    payload: ExplorationCreatePayload = {},
+  ): Promise<ExplorationCreated> =>
+    apiFetch<ExplorationCreated>(
+      `/applications/${applicationId}/explorations`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  get: (explorationId: string): Promise<Exploration> =>
+    apiFetch<Exploration>(`/explorations/${explorationId}`),
+  appMap: (explorationId: string): Promise<AppMap> =>
+    apiFetch<AppMap>(`/explorations/${explorationId}/app-map`),
+  cancel: (explorationId: string): Promise<Exploration> =>
+    apiFetch<Exploration>(`/explorations/${explorationId}/cancel`, {
+      method: 'POST',
+    }),
+}
+
+// --- scenarios (M5) ---
+
+export type ScenarioListParams = {
+  status?: ScenarioStatus
+  category?: string
+  selected?: boolean
+  exploration_id?: string
+  limit?: number
+  offset?: number
+}
+
+export interface ScenarioGeneratePayload {
+  exploration_id: string
+  category?: string
+}
+
+export interface ScenarioUpdatePayload {
+  title?: string
+  category?: string
+  priority?: string
+  status?: ScenarioStatus
+  selected?: boolean
+  rationale?: string | null
+  steps?: Array<Record<string, unknown>>
+}
+
+export interface ScenarioSelectionResult {
+  selected: number
+  deselected: number
+  scenarios: Scenario[]
+}
+
+export const scenariosApi = {
+  list: (
+    applicationId: string,
+    params: ScenarioListParams = {},
+  ): Promise<Page<Scenario>> =>
+    apiFetch<Page<Scenario>>(`/applications/${applicationId}/scenarios`, {
+      params,
+    }),
+  get: (scenarioId: string): Promise<Scenario> =>
+    apiFetch<Scenario>(`/scenarios/${scenarioId}`),
+  /** Queue AI generation from a completed exploration. */
+  generate: (
+    applicationId: string,
+    payload: ScenarioGeneratePayload,
+  ): Promise<TaskEnqueued> =>
+    apiFetch<TaskEnqueued>(`/applications/${applicationId}/scenarios/generate`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  update: (
+    scenarioId: string,
+    payload: ScenarioUpdatePayload,
+  ): Promise<Scenario> =>
+    apiFetch<Scenario>(`/scenarios/${scenarioId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  approve: (scenarioId: string): Promise<Scenario> =>
+    apiFetch<Scenario>(`/scenarios/${scenarioId}/approve`, { method: 'POST' }),
+  reject: (scenarioId: string): Promise<Scenario> =>
+    apiFetch<Scenario>(`/scenarios/${scenarioId}/reject`, { method: 'POST' }),
+  /** Archive (soft delete). */
+  remove: (scenarioId: string): Promise<Scenario> =>
+    apiFetch<Scenario>(`/scenarios/${scenarioId}`, { method: 'DELETE' }),
+  /** Bulk-select scenarios for the next run (deselects the rest). */
+  select: (
+    applicationId: string,
+    scenarioIds: string[],
+  ): Promise<ScenarioSelectionResult> =>
+    apiFetch<ScenarioSelectionResult>(
+      `/applications/${applicationId}/scenarios/select`,
+      { method: 'POST', body: JSON.stringify({ scenario_ids: scenarioIds }) },
+    ),
+  generationTask: (taskId: string): Promise<GenerationTask> =>
+    apiFetch<GenerationTask>(`/scenarios/tasks/${taskId}`),
+  cancelGenerationTask: (taskId: string): Promise<{ task_id: string; status: string }> =>
+    apiFetch<{ task_id: string; status: string }>(
+      `/scenarios/tasks/${taskId}/cancel`,
       { method: 'POST' },
     ),
 }

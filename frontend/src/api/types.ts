@@ -84,6 +84,122 @@ export interface TaskEnqueued {
   message: string
 }
 
+// --- exploration (M5) ---
+
+export type ExplorationStatus =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+export interface ExplorationStats {
+  pages?: number
+  features?: number
+  tokens?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
+  errors?: string[]
+  error?: string
+  [key: string]: unknown
+}
+
+export interface ExplorationConfig {
+  start_url?: string
+  max_pages?: number
+  depth?: number
+  max_tokens?: number
+  path_filters?: string[]
+  auth_profile_id?: string | null
+  task_id?: string
+}
+
+export interface Exploration {
+  id: string
+  application_id: string
+  status: ExplorationStatus
+  ai_model: string | null
+  config: ExplorationConfig | null
+  stats: ExplorationStats | null
+  started_at: string | null
+  finished_at: string | null
+  task_id: string | null
+}
+
+export interface ExplorationPage {
+  id: string
+  url: string
+  title: string | null
+  discovered_from_id: string | null
+  dom_snapshot_path: string | null
+}
+
+export interface ExplorationFeature {
+  id: string
+  page_id: string | null
+  name: string
+  kind: string
+  location: Record<string, unknown> | null
+  description: string | null
+}
+
+export interface AppMap {
+  exploration_id: string
+  status: ExplorationStatus
+  pages: ExplorationPage[]
+  features: ExplorationFeature[]
+}
+
+// --- scenarios (M5) ---
+
+export type ScenarioCategory =
+  | 'smoke'
+  | 'navigation'
+  | 'form_validation'
+  | 'edge_case'
+  | 'regression'
+
+export type ScenarioPriority = 'P0' | 'P1' | 'P2' | 'P3'
+export type ScenarioStatus = 'draft' | 'approved' | 'rejected' | 'archived'
+
+export interface ScenarioStep {
+  action: string
+  [key: string]: unknown
+}
+
+export interface Scenario {
+  id: string
+  application_id: string
+  exploration_id: string | null
+  feature_id: string | null
+  title: string
+  category: ScenarioCategory
+  priority: ScenarioPriority
+  status: ScenarioStatus
+  selected: boolean
+  steps: ScenarioStep[]
+  rationale: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ScenarioGenerationResult {
+  created: Scenario[]
+  quarantined: Array<Record<string, unknown>>
+  usage: Record<string, number>
+  model: string
+  prompt_version: string
+}
+
+export interface GenerationTask {
+  task_id: string
+  kind: string
+  status: string
+  summary: Record<string, unknown> | null
+  error: string | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+
 // --- health ---
 
 export interface AppInfo {

@@ -11,6 +11,16 @@ const TONE_FOR_STATUS: Record<string, BadgeTone> = {
   // dependency check status
   configured: 'info',
   not_configured: 'neutral',
+  // exploration status (M5)
+  queued: 'info',
+  running: 'info',
+  completed: 'ok',
+  failed: 'error',
+  cancelled: 'neutral',
+  // scenario lifecycle (M5)
+  draft: 'neutral',
+  approved: 'ok',
+  rejected: 'error',
   // generic
   ok: 'ok',
   error: 'error',
